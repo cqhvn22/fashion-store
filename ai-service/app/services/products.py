@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import re
 import threading
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from uuid import UUID, uuid5, NAMESPACE_URL
 
@@ -17,6 +20,7 @@ from app.core.settings import AI_EMBEDDING_MODEL, CATALOG_SERVICE_URL, INTERNAL_
 from app.services.model import embed
 
 EMBEDDING_INDEX_ID = f"{AI_EMBEDDING_MODEL}:ollama-v1"
+logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 sync_status: dict = {"catalog": None, "last_sync": None,
@@ -63,34 +67,36 @@ def replace_source(source: str, records: list[dict]) -> dict:
         old = previous.get(record["source_id"])
         if not old or old["content_hash"] != digest or old["embedding_model"] != EMBEDDING_INDEX_ID:
             changed.append((record, content, digest))
+    embeddings = []
     for start in range(0, len(changed), 12):
         batch = changed[start:start + 12]
         vectors = embed([content for _, content, _ in batch],
-                        keep_alive="2m" if start + 12 < len(changed) else 0)
+                        keep_alive="2m")
         if len(vectors) != len(batch):
             raise ValueError("Embedding count mismatch")
-        with connection() as db:
-            for (item, content, digest), vector in zip(batch, vectors):
-                db.execute(
-                    "INSERT INTO product_documents "
-                    "(id,source,source_id,slug,name,category,price,original_price,colors,sizes,"
-                    "material,image_url,product_url,in_stock,content,content_hash,embedding_model,embedding) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-                    "ON CONFLICT (source,source_id) DO UPDATE SET "
-                    "slug=EXCLUDED.slug,name=EXCLUDED.name,category=EXCLUDED.category,"
-                    "price=EXCLUDED.price,original_price=EXCLUDED.original_price,"
-                    "colors=EXCLUDED.colors,sizes=EXCLUDED.sizes,material=EXCLUDED.material,"
-                    "image_url=EXCLUDED.image_url,product_url=EXCLUDED.product_url,"
-                    "in_stock=EXCLUDED.in_stock,content=EXCLUDED.content,"
-                    "content_hash=EXCLUDED.content_hash,embedding_model=EXCLUDED.embedding_model,"
-                    "embedding=EXCLUDED.embedding,updated_at=now()",
-                    (uuid5(NAMESPACE_URL, f"fashion-rag:{source}:{item['source_id']}"),
-                     source, item["source_id"], item["slug"], item["name"], item["category"],
-                     item["price"], item.get("original_price"), item.get("colors", []),
-                     item.get("sizes", []), item.get("material"), item.get("image_url"),
-                     item.get("product_url"), item.get("in_stock"), content, digest,
-                     EMBEDDING_INDEX_ID, vector))
+        embeddings.extend(vectors)
+    # Publish the complete snapshot, including removals, in one transaction.
     with connection() as db:
+        for (item, content, digest), vector in zip(changed, embeddings, strict=True):
+            db.execute(
+                "INSERT INTO product_documents "
+                "(id,source,source_id,slug,name,category,price,original_price,colors,sizes,"
+                "material,image_url,product_url,in_stock,content,content_hash,embedding_model,embedding) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                "ON CONFLICT (source,source_id) DO UPDATE SET "
+                "slug=EXCLUDED.slug,name=EXCLUDED.name,category=EXCLUDED.category,"
+                "price=EXCLUDED.price,original_price=EXCLUDED.original_price,"
+                "colors=EXCLUDED.colors,sizes=EXCLUDED.sizes,material=EXCLUDED.material,"
+                "image_url=EXCLUDED.image_url,product_url=EXCLUDED.product_url,"
+                "in_stock=EXCLUDED.in_stock,content=EXCLUDED.content,"
+                "content_hash=EXCLUDED.content_hash,embedding_model=EXCLUDED.embedding_model,"
+                "embedding=EXCLUDED.embedding,updated_at=now()",
+                (uuid5(NAMESPACE_URL, f"fashion-rag:{source}:{item['source_id']}"),
+                 source, item["source_id"], item["slug"], item["name"], item["category"],
+                 item["price"], item.get("original_price"), item.get("colors", []),
+                 item.get("sizes", []), item.get("material"), item.get("image_url"),
+                 item.get("product_url"), item.get("in_stock"), content, digest,
+                 EMBEDDING_INDEX_ID, vector))
         db.execute("DELETE FROM product_documents WHERE source=%s AND NOT (source_id = ANY(%s))",
                    (source, ids))
     return {"total": len(records), "indexed": len(changed),
@@ -101,6 +107,7 @@ def catalog_records() -> list[dict]:
     if not INTERNAL_API_KEY:
         raise RuntimeError("INTERNAL_API_KEY is not configured")
     result = []
+    expected_total = None
     with httpx.Client(timeout=30) as client:
         page = 1
         while True:
@@ -109,6 +116,10 @@ def catalog_records() -> list[dict]:
                                   headers={"X-Internal-Key": INTERNAL_API_KEY})
             response.raise_for_status()
             data = response.json()["data"]
+            total = int(data["totalElements"])
+            if expected_total is not None and total != expected_total:
+                raise ValueError("Danh mục thay đổi giữa lúc đồng bộ")
+            expected_total = total
             for item in data["content"]:
                 result.append({
                     "source": "catalog", "source_id": str(item["id"]), "slug": item["slug"],
@@ -122,7 +133,11 @@ def catalog_records() -> list[dict]:
                 })
             if data["last"]:
                 break
+            if not data["content"] or len(result) >= expected_total:
+                raise ValueError("Phân trang Catalog không nhất quán")
             page += 1
+    if len(result) != expected_total:
+        raise ValueError("Catalog chưa trả đủ dữ liệu để đồng bộ")
     return result
 
 
@@ -167,17 +182,18 @@ def sync_all() -> dict:
         _lock.release()
 
 
-def _budget(question: str) -> int | None:
-    match = re.search(r"(?:dưới|không quá|tối đa|budget|ngân sách)\s*(\d+(?:[.,]\d+)?)\s*(triệu|tr|nghìn|ngàn|k)?",
+def _budget(question: str, *, for_filter: bool = False) -> int | None:
+    match = re.search(r"(dưới|không quá|tối đa|budget|ngân sách)\s*(\d+(?:[.,]\d+)?)\s*(triệu|tr|nghìn|ngàn|k)?",
                       question.lower())
     if not match:
         return None
-    raw = match.group(1)
-    unit = match.group(2)
+    operator, raw, unit = match.groups()
     if unit is None and re.fullmatch(r"\d{1,3}[.,]\d{3}", raw):
-        return int(raw.replace(".", "").replace(",", ""))
-    value = float(raw.replace(",", "."))
-    return int(value * (1_000_000 if unit in {"triệu", "tr"} else 1000 if unit in {"nghìn", "ngàn", "k"} else 1))
+        amount = int(raw.replace(".", "").replace(",", ""))
+    else:
+        value = float(raw.replace(",", "."))
+        amount = int(value * (1_000_000 if unit in {"triệu", "tr"} else 1000 if unit in {"nghìn", "ngàn", "k"} else 1))
+    return amount - (1 if for_filter and operator == "dưới" else 0)
 
 
 def _requested_size(question: str) -> str | None:
@@ -190,12 +206,15 @@ def _requested_color(question: str, rows: list[dict]) -> str | None:
     match = re.search(r"\bmàu\s+([^,.;!?]+)", question.casefold())
     if not match or match.group(1).split()[0] in {"gì", "nào", "sắc"}:
         return None
-    requested = match.group(1).strip()
-    colors = sorted({color.casefold() for row in rows for color in row["colors"]}, key=len, reverse=True)
+    requested = re.split(
+        r"\s+(?:size|cỡ|dưới|trên|không|còn|tầm|giá|tối đa|để|cho|với|và|có|nào)\b",
+        match.group(1).strip(), maxsplit=1,
+    )[0]
+    colors = {color.casefold() for row in rows for color in row.get("colors", [])}
     for color in colors:
-        if requested == color or requested.startswith(color + " "):
+        if normalize_search(requested) == normalize_search(color):
             return color
-    return requested.split()[0]
+    return requested
 
 
 def _requested_types(question: str) -> list[str]:
@@ -203,21 +222,21 @@ def _requested_types(question: str) -> list[str]:
             if re.search(rf"\b{re.escape(kind)}\b", question.casefold())]
 
 
+def normalize_search(text: str) -> str:
+    folded = unicodedata.normalize("NFKD", text.casefold().replace("đ", "d"))
+    return "".join(char for char in folded if not unicodedata.combining(char))
+
+
 def retrieve_products(question: str, limit: int = 5) -> list[dict]:
-    budget = _budget(question)
     with connection() as db:
         rows = db.execute(
             "SELECT id,source,source_id,slug,name,category,price,colors,sizes,"
             "product_url,image_url,in_stock,content,embedding FROM product_documents p "
-            "WHERE embedding_model=%s AND source='catalog' AND in_stock IS DISTINCT FROM FALSE",
+            "WHERE embedding_model=%s AND source='catalog'",
             (EMBEDDING_INDEX_ID,)).fetchall()
-    # Indexed prices are retrieval hints only; live Catalog pricing is checked before reply.
+    # Use snapshot facts as ranking hints. Validate all purchase constraints live.
     size = _requested_size(question)
-    if size:
-        rows = [row for row in rows if size in {value.upper() for value in row["sizes"]}]
     color = _requested_color(question, rows)
-    if color:
-        rows = [row for row in rows if color in {value.casefold() for value in row["colors"]}]
     kinds = _requested_types(question)
     if kinds:
         rows = [row for row in rows if any(
@@ -245,12 +264,13 @@ def retrieve_products(question: str, limit: int = 5) -> list[dict]:
             rows = winter_rows
 
     try:
-        vector = embed([question])[0]
+        vector = embed([question], keep_alive="2m", timeout=8)[0]
         norm = math.sqrt(sum(value * value for value in vector))
     except Exception:
         vector = []
         norm = 0
-    words = set(re.findall(r"\w+", question.lower())) - {"cho", "tôi", "muốn", "một", "cái", "và", "có"}
+    normalized = normalize_search(question)
+    words = set(re.findall(r"\w+", normalized)) - {"cho", "toi", "muon", "mot", "cai", "va", "co", "size", "mau"}
     ranked = []
     for row in rows:
         stored = row.get("embedding") or []
@@ -259,47 +279,72 @@ def retrieve_products(question: str, limit: int = 5) -> list[dict]:
             row_norm = math.sqrt(sum(value * value for value in stored))
             semantic = sum(a * b for a, b in zip(vector, stored)) / (norm * row_norm) if norm and row_norm else 0
         label = f"{row['name']} {row['category']} {' '.join(row.get('colors') or [])} {' '.join(row.get('sizes') or [])}".lower()
-        lexical = sum(1 for word in words if len(word) > 1 and word in label) / max(len(words), 1)
+        label_words = set(re.findall(r"\w+", normalize_search(label)))
+        lexical = len(words & label_words) / max(len(words), 1)
         score = (0.85 * semantic + 0.15 * lexical) if vector else lexical
+        if normalize_search(row["name"]) in normalized:
+            score += 0.8
+        if size and size in {value.upper() for value in row["sizes"]}:
+            score += 0.04
+        if color and normalize_search(color) in {normalize_search(value) for value in row["colors"]}:
+            score += 0.05
+        if row["in_stock"] is True:
+            score += 0.02
         if is_summer and any(w in label for w in ("phông", "polo", "hè", "ngắn tay", "cotton")):
             score += 0.2
         elif is_winter and any(w in label for w in ("nỉ", "len", "khoác", "phao", "ấm")):
             score += 0.2
         if score >= 0.18:
-            ranked.append({**row, "score": max(0.0, min(1.0, score))})
-    return sorted(ranked, key=lambda row: row["score"], reverse=True)[:limit]
+            ranked.append((score, row))
+    ranked.sort(key=lambda item: (-item[0], item[1]["slug"]))
+    return [{**row, "score": min(1.0, score)} for score, row in ranked[:limit]]
+
+
+def match_variants(variants: list[dict], *, size: str | None = None,
+                   color: str | None = None, budget: int | None = None) -> list[dict]:
+    return [v for v in variants if v.get("isActive")
+            and (not size or str(v["size"]).upper() == size.upper())
+            and (not color or normalize_search(v["color"]) == normalize_search(color))
+            and (budget is None or int(v["price"]) <= budget)]
 
 
 def refresh_live_products(candidates: list[dict], question: str) -> list[dict]:
-    """Recheck selected catalog items against the transactional Catalog source."""
-    budget = _budget(question)
+    """Verify all constraints on the same active, available variant."""
+    if not candidates:
+        return []
+    size = _requested_size(question)
+    color = _requested_color(question, candidates)
+    budget = _budget(question, for_filter=True)
     refreshed = []
-    with httpx.Client(timeout=6) as client:
-        for item in candidates:
-            if item.get("source") != "catalog":
-                if budget is None or item.get("price", 0) <= budget:
-                    refreshed.append(item)
-                continue
+    failures = 0
+    with httpx.Client(timeout=4) as client, ThreadPoolExecutor(max_workers=4) as pool:
+        requests = [(item, pool.submit(client.get,
+                     f"{CATALOG_SERVICE_URL}/api/v1/products/slug/{item['slug']}"))
+                    for item in candidates if item.get("source") == "catalog"]
+        for item, pending in requests:
             try:
-                response = client.get(f"{CATALOG_SERVICE_URL}/api/v1/products/slug/{item['slug']}")
+                response = pending.result()
                 if response.status_code == 404:
                     continue
                 response.raise_for_status()
                 live = response.json()["data"]
-                variants = [v for v in live.get("variants", [])
-                            if v.get("isActive") and int(v.get("stockQuantity") or 0) > 0]
+                variants = [v for v in match_variants(live.get("variants", []), size=size, color=color, budget=budget)
+                            if int(v.get("stockQuantity") or 0) > 0]
                 if not variants:
                     continue
-                price = min(int(v["price"]) for v in variants)
-                if budget is not None and price > budget:
-                    continue
                 matching = min(variants, key=lambda v: int(v["price"]))
-                refreshed.append({**item, "name": live["name"], "price": price,
+                refreshed.append({**item, "name": live["name"], "price": int(matching["price"]),
                                   "original_price": matching.get("compareAtPrice"),
-                                  "promotion": (live.get("promotion") or {}).get("name"),
+                                  "promotion": ((live.get("promotion") or {}).get("name")
+                                                if matching.get("compareAtPrice") else None),
                                   "colors": list(dict.fromkeys(v["color"] for v in variants)),
                                   "sizes": list(dict.fromkeys(v["size"] for v in variants)),
+                                  "matched_variants": sorted(variants, key=lambda v: int(v["price"]))[:8],
                                   "image_url": (live.get("images") or [{}])[0].get("url") or item.get("image_url")})
-            except (httpx.HTTPError, KeyError, TypeError, ValueError) as error:
-                raise RuntimeError("Không thể kiểm tra giá sản phẩm hiện tại.") from error
+            except (httpx.HTTPError, KeyError, TypeError, ValueError):
+                failures += 1
+    if failures and not refreshed:
+        raise RuntimeError("Không thể kiểm tra giá sản phẩm hiện tại.")
+    if failures:
+        logger.warning("Skipped %d products whose live details could not be checked", failures)
     return refreshed

@@ -43,3 +43,17 @@ flowchart LR
 5. Chỉ mục phụ thuộc feed Catalog và embedding Ollama; cần giám sát để phát hiện chậm đồng bộ khi một trong hai dịch vụ lỗi.
 
 Tiêu chí mở rộng: [Microsoft RAG evaluators](https://learn.microsoft.com/en-us/azure/foundry/concepts/evaluation-evaluators/rag-evaluators), [OWASP LLM01](https://genai.owasp.org/llmrisk/llm01-prompt-injection/), [pgvector](https://github.com/pgvector/pgvector). Xem [hướng dẫn dựng và kiểm chứng](ai-rag-build-guide.md).
+
+## Nâng cấp tháng 12/2026
+
+- Tìm kiếm kết hợp ngữ nghĩa, từ khóa tiếng Việt và đối sánh tên chính xác. Danh sách ứng viên được xác minh đồng thời qua API Catalog trước khi chọn mẫu trả lời. Màu, kích cỡ, giá và số lượng bán được đối chiếu trên cùng biến thể.
+- Tra cứu tồn kho dùng API công khai của Catalog, đọc theo mã sản phẩm hoặc tham chiếu của lượt tư vấn gần nhất. Khi mã tham chiếu mơ hồ, trợ lý hỏi lại. Kết quả giá và tồn tại thời điểm trả lời có thể thay đổi trước khi đặt hàng.
+- Đồng bộ Catalog đối chiếu tính đầy đủ của bản ghi phân trang và cập nhật chỉ mục trong một giao dịch. Lỗi tạo embedding giữ nguyên chỉ mục còn dùng được. Kết quả đồng bộ gần nhất được lưu trong PostgreSQL để theo dõi sau khi khởi động lại.
+- Với câu trả lời tạo bởi model, lịch sử lưu nguồn, mã trích dẫn, model thực tế, nhà cung cấp, số token nếu có và thời gian xử lý. Trang Hội thoại AI hiển thị các chi tiết này. Tài liệu truy xuất và thông tin hạng khách được đóng gói như dữ liệu tham khảo. Frontend chỉ tạo liên kết từ nguồn do máy chủ cung cấp.
+- Bài kiểm tra retrieval chạy qua xác minh Catalog hiện tại và báo Recall@5, MRR@5 cùng thời gian p50/p95. Phát biểu của model vẫn cần xem xét theo nội dung nguồn. Chỉ mục hiện dùng PostgreSQL và so sánh vector trong ứng dụng.
+
+Chạy đánh giá với stack local đang hoạt động và chỉ mục đã đồng bộ.
+
+```powershell
+docker compose -p fashion-codex --env-file .env -f infrastructure/docker/compose.yaml exec -T ai-service python -m eval.retrieval
+```

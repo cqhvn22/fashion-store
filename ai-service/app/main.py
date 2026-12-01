@@ -3,12 +3,14 @@ import logging
 import re
 import hmac
 import httpx
+from time import perf_counter
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query
 from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from app.core.db import connection, migrate
@@ -16,10 +18,12 @@ from app.core.security import admin_user, current_user
 from app.services.knowledge import (index_document, retrieve, seed_default_policies,
                                     index_missing_policies, find_exact_response_rule)
 from app.services.model import generate_ai_chat, choose_products
-from app.services.conversation import catalog_count_question, size_followup, retrieval_query, store_location_question
+from app.services.conversation import (catalog_count_question, size_followup, retrieval_query,
+                                       shopping_followup, store_location_question)
+from app.services.grounding import cite_sources, normalize_answer
 from app.services.products import catalog_product_count, retrieve_products, refresh_live_products, sync_all, sync_status
-from app.services.inventory import (is_inventory_inquiry, resolve_product_for_inventory,
-                                    query_live_inventory, extract_requested_size, extract_requested_color)
+from app.services.inventory import (extract_product_ref_index, is_inventory_inquiry,
+                                    resolve_product_for_inventory, query_live_inventory)
 from app.core.settings import PRODUCT_SYNC_SECONDS, AI_PROVIDER, AI_CHAT_MODEL, ORDER_SERVICE_URL, INTERNAL_API_KEY
 
 app = FastAPI(title="Fashion AI Service")
@@ -58,6 +62,10 @@ class ChatInput(BaseModel):
 async def startup() -> None:
     migrate()
     seed_default_policies()
+    with connection() as db:
+        persisted = db.execute("SELECT last_success,counts,error FROM rag_sync_status WHERE source='catalog'").fetchone()
+    if persisted:
+        sync_status.update(catalog=persisted["counts"], last_sync=persisted["last_success"], error=persisted["error"])
     global _sync_task
     _sync_task = asyncio.create_task(sync_loop())
     global _policy_task
@@ -75,15 +83,29 @@ async def shutdown() -> None:
 async def sync_loop() -> None:
     while True:
         try:
-            await asyncio.to_thread(sync_all)
+            await asyncio.to_thread(run_index_sync)
         except Exception:
             logger.exception("Product index sync failed")
         await asyncio.sleep(max(30, PRODUCT_SYNC_SECONDS))
 
 
+def run_index_sync() -> None:
+    result = sync_all()
+    if result.get("busy"):
+        return
+    with connection() as db:
+        db.execute(
+            """INSERT INTO rag_sync_status(source,last_success,counts,error) VALUES ('catalog',%s,%s,%s)
+               ON CONFLICT (source) DO UPDATE SET last_success=EXCLUDED.last_success,
+                 counts=EXCLUDED.counts,error=EXCLUDED.error,updated_at=now()""",
+            (result["last_sync"], Jsonb(result["catalog"]) if result["catalog"] is not None else None, result["error"]),
+        )
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "rag": "ready" if sync_status.get("catalog") else "indexing"}
+    rag = "degraded" if sync_status["error"] else "ready" if sync_status.get("catalog") else "indexing"
+    return {"status": "ok", "rag": rag}
 
 
 @app.get("/api/v1/admin/ai/index-status")
@@ -98,7 +120,7 @@ def reindex(background: BackgroundTasks, _: dict = Depends(admin_user)):
     if sync_status["running"] or sync_status["queued"]:
         raise HTTPException(status_code=409, detail="Product knowledge refresh is already running")
     sync_status["queued"] = True
-    background.add_task(sync_all)
+    background.add_task(run_index_sync)
     return ok({"queued": True})
 
 
@@ -110,7 +132,7 @@ def internal_reindex(background: BackgroundTasks,
     if sync_status["running"] or sync_status["queued"]:
         return ok({"queued": False, "running": True})
     sync_status["queued"] = True
-    background.add_task(sync_all)
+    background.add_task(run_index_sync)
     return ok({"queued": True})
 
 
@@ -256,7 +278,9 @@ def extract_amount_vnd(text: str) -> int | None:
 def format_product_excerpt(row: dict) -> str:
     parts = []
     if row.get("price"):
-        parts.append(f"{row['price']:,}đ".replace(",", "."))
+        parts.append(f"Từ {row['price']:,}đ".replace(",", "."))
+    if "total_stock" in row:
+        parts.append(f"{row['scope']}: còn {row['total_stock']} chiếc")
     if row.get("colors"):
         colors = row["colors"] if isinstance(row["colors"], list) else []
         if colors:
@@ -270,8 +294,18 @@ def format_product_excerpt(row: dict) -> str:
     return " • ".join(parts) if parts else (row.get("name") or "")
 
 
+def product_evidence(row: dict) -> dict:
+    return {"id": row["source_id"], "title": row["name"], "kind": "product",
+            "content": format_product_excerpt(row),
+            "source_url": row.get("product_url") or f"/products/{row['slug']}",
+            "image_url": row.get("image_url"), "score": row.get("score", 0)}
+
+
 @app.post("/api/v1/chat")
 def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
+    started = perf_counter()
+    if not payload.message.strip():
+        raise HTTPException(status_code=422, detail="Vui lòng nhập câu hỏi.")
     owner = UUID(user["sub"]) if user else None
     raw_conv_id = payload.conversationId
     if raw_conv_id is None:
@@ -285,25 +319,19 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
             import uuid
             conversation_id = uuid.uuid5(uuid.NAMESPACE_DNS, str(raw_conv_id))
     with connection() as db:
+        db.execute("INSERT INTO conversations(id,user_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                   (conversation_id, owner))
         existing = db.execute(
             "SELECT user_id FROM conversations WHERE id=%s", (conversation_id,)
         ).fetchone()
         if existing and existing["user_id"] != owner:
             raise HTTPException(status_code=403, detail="Conversation does not belong to user")
-        if existing is None:
-            db.execute(
-                "INSERT INTO conversations(id,user_id) VALUES (%s,%s)", (conversation_id, owner)
-            )
         # Fetch previous message history for multi-turn AI context
         history_rows = db.execute(
             "SELECT role, content FROM chat_messages "
-            "WHERE conversation_id=%s ORDER BY created_at DESC LIMIT 8",
+            "WHERE conversation_id=%s ORDER BY created_at DESC,id DESC LIMIT 8",
             (conversation_id,)
         ).fetchall()
-        db.execute(
-            "INSERT INTO chat_messages(id,conversation_id,role,content) VALUES (%s,%s,'USER',%s)",
-            (uuid4(), conversation_id, payload.message),
-        )
 
     history = [{"role": r["role"].lower(), "content": r["content"]} for r in reversed(history_rows)]
     raw_text = payload.message.strip()
@@ -391,13 +419,18 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
             "cotton", "linen", "phối đồ", "gợi ý đồ", "gợi ý trang phục"
         )) or any(p in question for p in ("gợi ý", "tư vấn áo", "tư vấn quần", "mẫu nào đẹp", "có mẫu", "mẫu mới", "bán chạy"))
     ) and not (is_shipping_inquiry and not any(w in question for w in ("gợi ý", "phối", "mẫu", "tìm")))
+    followup = shopping_followup(raw_text, history)
+    is_product_inquiry = is_product_inquiry or (followup is not None and not is_size_inquiry)
+    is_off_topic_query = is_off_topic_query and not (is_product_inquiry or is_policy)
     is_catalog_count = catalog_count_question(raw_text)
-    is_inventory = is_inventory_inquiry(raw_text) and not is_off_topic_query
-    inv_target_product = resolve_product_for_inventory(raw_text, conversation_id, history) if is_inventory else None
+    product_reference = extract_product_ref_index(raw_text) is not None
+    is_inventory = (is_inventory_inquiry(raw_text) or product_reference) and not is_off_topic_query
     product_matches = []
     matches = []
     answer_origin = "MODEL"
     exact_rule = find_exact_response_rule(payload.message)
+    inv_target_product = (resolve_product_for_inventory(raw_text, conversation_id)
+                          if is_inventory and not exact_rule and not is_catalog_count else None)
 
     if store_location_question(raw_text):
         response_text = "FashionHub hiện chỉ hỗ trợ mua sắm trực tuyến và chưa có chức năng tra cứu cửa hàng. Bạn có thể xem sản phẩm trên website hoặc liên hệ bộ phận hỗ trợ."
@@ -433,89 +466,33 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
     elif is_off_topic_query:
         response_text = generate_ai_chat(raw_text, history, [], [], is_off_topic=True, customer_context=customer_context)
     elif is_inventory and inv_target_product:
-        req_size = extract_requested_size(raw_text)
-        req_color = extract_requested_color(raw_text)
-        inv_data = query_live_inventory(inv_target_product, req_size, req_color)
-        price_val = inv_data["min_price"] or inv_target_product.get("original_price") or 0
-        price_str = f"{price_val:,} đ".replace(",", ".")
-
-        product_matches = [{
-            "id": str(inv_target_product["id"]),
-            "source_id": str(inv_target_product["id"]),
-            "source": "catalog",
-            "name": inv_target_product["name"],
-            "slug": inv_target_product["slug"],
-            "price": price_val,
-            "image_url": inv_data.get("image_url") or "/images/product-placeholder.svg",
-            "product_url": f"/products/{inv_target_product['slug']}",
-            "score": 1.0,
-        }]
-        matches = [{
-            "id": str(inv_target_product["id"]),
-            "document_id": str(inv_target_product["id"]),
-            "title": inv_target_product["name"],
-            "content": f"{price_str} • Tồn kho khả dụng: {inv_data['total_stock']} chiếc",
-            "source_url": f"/products/{inv_target_product['slug']}",
-            "image_url": inv_data.get("image_url") or "/images/product-placeholder.svg",
-            "score": 1.0,
-            "kind": "product",
-            "source_id": str(inv_target_product["id"]),
-            "source": "catalog",
-        }]
-
-        db_instruction = (
-            f"Hệ thống đã tự động tạo và thực thi câu lệnh SQL truy vấn CSDL PostgreSQL bảng `product_variants`:\n"
-            f"{inv_data['sql']}\n\n"
-            f"KẾT QUẢ TRUY VẤN TỒN KHO THỜI GIAN THỰC TỪ CSDL:\n"
-            f"- Tên sản phẩm: {inv_target_product['name']}\n"
-            f"- Giá bán: {price_str}\n"
-            f"- Tổng số lượng còn trong kho: {inv_data['total_stock']} chiếc\n"
-            f"- Chi tiết từng biến thể:\n" + "\n".join(inv_data['details_lines'])
-        )
-        if inv_data.get("specific_notes"):
-            db_instruction += "\n" + "\n".join(inv_data["specific_notes"])
-        db_instruction += (
-            f"\n\nBẮT BUỘC: Trả lời trực tiếp và rõ ràng dựa trên số liệu CSDL trên:\n"
-            f"1. **{inv_target_product['name']}**\n"
-            f"- Giá bán: {price_str}\n"
-            f"- Tình trạng: {'Còn hàng' if inv_data['total_stock'] > 0 else 'Tạm hết hàng'} (Tổng {inv_data['total_stock']} chiếc trong kho)\n"
-            "Nêu rõ các size và màu sắc còn hàng. Không được nói 'không có số liệu tồn kho'."
-        )
-
-        fallback_text = (
-            f"Dữ liệu tồn kho thời gian thực truy vấn trực tiếp từ cơ sở dữ liệu hệ thống (CSDL Catalog - bảng `product_variants`):\n\n"
-            f"1. **{inv_target_product['name']}**\n"
-            f"- Giá bán: {price_str}\n"
-            f"- Tình trạng: {'Còn hàng' if inv_data['total_stock'] > 0 else 'Tạm hết hàng'} (Tổng {inv_data['total_stock']} chiếc trong kho)\n"
-            f"- Chi tiết số lượng còn theo màu sắc & kích cỡ:\n"
-            + "\n".join(inv_data['details_lines'])
-        )
-        if inv_data.get("specific_notes"):
-            fallback_text += "\n" + "\n".join(inv_data["specific_notes"])
-        fallback_text += "\n\nBạn muốn đặt màu hoặc size nào để mình hỗ trợ giữ hàng nhé?"
-
-        response_text = generate_ai_chat(
-            raw_text, history, [], product_matches,
-            system_instruction=db_instruction,
-            fallback_text=fallback_text,
-            customer_context=customer_context,
-        )
-    elif is_inventory and not is_product_inquiry:
-        response_text = "Bạn đang muốn kiểm tra tồn kho cho sản phẩm nào? Bạn có thể cho mình biết tên sản phẩm hoặc mã SP (ví dụ: SP1, SP2) để mình tra cứu kho cho bạn nhé."
+        item = query_live_inventory(inv_target_product, raw_text)
+        if item is None:
+            response_text = "Mẫu này hiện không còn hiển thị trong danh mục. Bạn muốn xem mẫu tương tự không?"
+            answer_origin = "NO_RESULTS"
+        else:
+            product_matches = [item]
+            matches = [product_evidence(item)]
+            response_text = generate_ai_chat(
+                raw_text, history, [], product_matches,
+                system_instruction=(
+                    "Trả lời bằng dữ liệu Catalog của lượt này. Tồn là số lượng có thể bán "
+                    "của đúng màu và size được hỏi. Nếu không có giá, bỏ mục giá. "
+                    "Không hứa giữ hàng và không lấy giá hoặc tồn từ lịch sử."
+                ),
+                customer_context=customer_context,
+            )
+    elif is_inventory and (product_reference or not is_product_inquiry):
+        response_text = "Bạn gửi giúp mình tên đầy đủ, mã sản phẩm hoặc mã nguồn như SP1 để mình kiểm tra giá và tồn kho nhé."
         answer_origin = "PRODUCT_NEEDED"
     elif is_product_inquiry:
         try:
-            product_matches = refresh_live_products(
-                choose_products(raw_text, retrieve_products(raw_text, limit=5)), raw_text)
+            product_query = followup or raw_text
+            candidates = retrieve_products(product_query, limit=12)
+            product_matches = choose_products(raw_text, refresh_live_products(candidates, product_query))
         except RuntimeError:
             raise HTTPException(status_code=503, detail="Chưa kiểm tra được giá sản phẩm hiện tại. Vui lòng thử lại.")
-        matches = [{"id": row["id"], "title": row["name"],
-                    "content": format_product_excerpt(row),
-                    "source_url": row.get("product_url") or f"/products/{row['slug']}",
-                    "image_url": row.get("image_url") or "/images/product-placeholder.svg",
-                    "score": row.get("score", 0.0), "kind": "product",
-                    "source_id": row.get("source_id"), "source": row.get("source")}
-                   for row in product_matches]
+        matches = [product_evidence(row) for row in product_matches]
         if is_policy:
             knowledge_matches = retrieve(search_query, limit=2)
             matches.extend({**row, "kind": "knowledge"} for row in knowledge_matches)
@@ -531,12 +508,12 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
         else:
             response_text = "Mình chưa tìm thấy sản phẩm phù hợp với yêu cầu này. Bạn có thể thử màu, size hoặc mức giá khác."
             answer_origin = "NO_RESULTS"
-    elif is_cart_inquiry or is_order_inquiry:
+    elif (is_cart_inquiry or is_order_inquiry) and not is_policy:
         path = "/cart" if is_cart_inquiry else "/account/orders"
         instruction = (f"Chỉ hướng dẫn khách mở trang {path}. "
                        "Không khẳng định trạng thái giỏ hàng hay đơn hàng vì chưa có dữ liệu cá nhân trong ngữ cảnh.")
         response_text = generate_ai_chat(raw_text, history, [], [], system_instruction=instruction, customer_context=customer_context)
-    elif is_payment_inquiry:
+    elif is_payment_inquiry and not is_policy:
         response_text = generate_ai_chat(
             raw_text, history, [], [],
             system_instruction="Các lựa chọn checkout trong hệ thống là COD và PayOS. Không nhắc VNPAY nếu không có nguồn xác nhận.",
@@ -555,73 +532,84 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
                 [], is_greeting=is_greeting,
                 customer_context=customer_context,
             )
+    sources = cite_sources(matches)
+    metadata = {"answerOrigin": answer_origin, "provider": None, "requestedModel": None,
+                "actualModel": None}
+    if answer_origin == "MODEL":
+        generation = response_text
+        response_text = normalize_answer(generation.text, sources)
+        if not response_text:
+            raise HTTPException(status_code=503, detail="Trợ lý chưa tạo được câu trả lời. Vui lòng thử lại.")
+        metadata.update(provider=AI_PROVIDER, requestedModel=AI_CHAT_MODEL, actualModel=generation.model,
+                        upstreamProvider=generation.upstream_provider, promptTokens=generation.prompt_tokens,
+                        completionTokens=generation.completion_tokens)
+    metadata["latencyMs"] = round((perf_counter() - started) * 1000)
     message_id = uuid4()
     with connection() as db:
         db.execute(
-            "INSERT INTO chat_messages(id,conversation_id,role,content) VALUES (%s,%s,'ASSISTANT',%s)",
-            (message_id, conversation_id, response_text),
+            "INSERT INTO chat_messages(id,conversation_id,role,content,created_at) "
+            "VALUES (%s,%s,'USER',%s,clock_timestamp())",
+            (uuid4(), conversation_id, raw_text),
         )
-        for row in matches:
-            try:
-                db.execute(
-                    "INSERT INTO chat_message_sources"
-                    "(id,message_id,document_id,chunk_id,title,excerpt,relevance_score,source_url,image_url)"
-                    " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                    (uuid4(), message_id, None, None,
-                     row["title"], (row.get("content") or row.get("excerpt") or "")[:240],
-                     row.get("score", 1.0), row.get("source_url"), row.get("image_url")),
-                )
-            except Exception:
-                try:
-                    db.execute(
-                        "INSERT INTO chat_message_sources"
-                        "(id,message_id,document_id,chunk_id,title,excerpt,relevance_score,source_url)"
-                        " VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
-                        (uuid4(), message_id, None, None,
-                         row["title"], (row.get("content") or row.get("excerpt") or "")[:240],
-                         row.get("score", 1.0), row.get("source_url")),
-                    )
-                except Exception:
-                    pass
-        for position, row in enumerate(product_matches):
-            if row.get("source") == "catalog" and row.get("source_id"):
-                try:
-                    db.execute(
-                        "INSERT INTO chat_message_product_suggestions"
-                        "(message_id,product_id,position) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
-                        (message_id, UUID(str(row["source_id"])), position)
-                    )
-                except Exception:
-                    pass
-        db.execute("UPDATE conversations SET updated_at=now() WHERE id=%s", (conversation_id,))
+        message = db.execute(
+            "INSERT INTO chat_messages(id,conversation_id,role,content,answer_meta,created_at) "
+            "VALUES (%s,%s,'ASSISTANT',%s,%s,clock_timestamp()) RETURNING created_at",
+            (message_id, conversation_id, response_text, Jsonb(metadata)),
+        ).fetchone()
+        for source in sources:
+            db.execute(
+                "INSERT INTO chat_message_sources "
+                "(id,message_id,title,excerpt,relevance_score,source_url,image_url,citation,source_ref) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (uuid4(), message_id, source["title"][:250], source["excerpt"], source["relevanceScore"],
+                 source["url"], source["imageUrl"], source["citation"], source["documentId"]),
+            )
+        suggested_ids = [UUID(str(row["source_id"])) for row in product_matches]
+        for position, product_id in enumerate(suggested_ids):
+            db.execute(
+                "INSERT INTO chat_message_product_suggestions "
+                "(message_id,product_id,position) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
+                (message_id, product_id, position),
+            )
+        db.execute("UPDATE conversations SET updated_at=clock_timestamp() WHERE id=%s", (conversation_id,))
+    logger.info("Chat origin=%s sources=%d products=%d latency_ms=%d", answer_origin,
+                len(sources), len(suggested_ids), metadata["latencyMs"])
     return ok({
-        "id": message_id,
-        "conversationId": conversation_id,
-        "role": "ASSISTANT",
-        "content": response_text,
-        "answerOrigin": answer_origin,
-        "provider": AI_PROVIDER if answer_origin == "MODEL" else None,
-        "requestedModel": AI_CHAT_MODEL if answer_origin == "MODEL" else None,
-        "sources": [
-            {
-                "documentId": str(row.get("document_id") or row.get("id") or uuid4()),
-                "title": row["title"],
-                "excerpt": (row.get("content") or row.get("excerpt") or "")[:240],
-                "relevanceScore": row.get("score", 1.0),
-                "url": row.get("source_url"),
-                "imageUrl": row.get("image_url"),
-                "citation": (f"SP{index + 1}" if row.get("kind") == "product"
-                             else f"TL{index + 1 - len(product_matches)}"),
-            }
-            for index, row in enumerate(matches)
-        ],
-        "suggestedProductIds": [
-            str(row["source_id"]) for row in product_matches
-            if row.get("source") == "catalog" and row.get("source_id")
-        ],
-        "createdAt": datetime.now(timezone.utc),
+        "id": message_id, "conversationId": conversation_id, "role": "ASSISTANT",
+        "content": response_text, **metadata, "sources": sources,
+        "suggestedProductIds": suggested_ids, "createdAt": message["created_at"],
     })
 
+
+def conversation_messages(db, conversation_id: UUID) -> list[dict]:
+    messages = db.execute(
+        'SELECT id,role,content,answer_meta,created_at AS "createdAt" FROM chat_messages '
+        "WHERE conversation_id=%s ORDER BY created_at,id", (conversation_id,),
+    ).fetchall()
+    sources = {}
+    for row in db.execute(
+        """
+        SELECT s.message_id,coalesce(s.source_ref,s.document_id::text,s.id::text) AS "documentId",
+           s.title,s.excerpt,s.relevance_score AS "relevanceScore",s.source_url AS url,
+           s.image_url AS "imageUrl",s.citation
+        FROM chat_message_sources s JOIN chat_messages m ON m.id=s.message_id
+        WHERE m.conversation_id=%s ORDER BY s.citation NULLS LAST,s.id
+        """, (conversation_id,),
+    ).fetchall():
+        sources.setdefault(row.pop("message_id"), []).append(row)
+    suggestions = {}
+    for row in db.execute(
+        "SELECT s.message_id,s.product_id FROM chat_message_product_suggestions s "
+        "JOIN chat_messages m ON m.id=s.message_id WHERE m.conversation_id=%s ORDER BY s.position",
+        (conversation_id,),
+    ).fetchall():
+        suggestions.setdefault(row["message_id"], []).append(row["product_id"])
+    for message in messages:
+        message.update(message.pop("answer_meta") or {})
+        if message["role"] == "ASSISTANT":
+            message["sources"] = sources.get(message["id"], [])
+            message["suggestedProductIds"] = suggestions.get(message["id"], [])
+    return messages
 
 @app.get("/api/v1/chat/conversations")
 def conversations(user: dict = Depends(current_user)):
@@ -647,10 +635,7 @@ def conversation(conversation_id: UUID, user: dict | None = Depends(current_user
             raise HTTPException(status_code=404, detail="Conversation not found")
         if row["user_id"] != owner:
             raise HTTPException(status_code=403, detail="Conversation does not belong to user")
-        messages = db.execute(
-            'SELECT id,role,content,created_at AS "createdAt" FROM chat_messages '
-            "WHERE conversation_id=%s ORDER BY created_at", (conversation_id,)
-        ).fetchall()
+        messages = conversation_messages(db, conversation_id)
     return ok({"id": conversation_id, "messages": messages})
 
 
@@ -669,8 +654,5 @@ def admin_conversation(conversation_id: UUID, _: dict = Depends(admin_user)):
     with connection() as db:
         if not db.execute("SELECT 1 FROM conversations WHERE id=%s", (conversation_id,)).fetchone():
             raise HTTPException(status_code=404, detail="Conversation not found")
-        messages = db.execute(
-            'SELECT id,role,content,created_at AS "createdAt" FROM chat_messages '
-            "WHERE conversation_id=%s ORDER BY created_at,id", (conversation_id,)
-        ).fetchall()
+        messages = conversation_messages(db, conversation_id)
     return ok({"id": conversation_id, "messages": messages})

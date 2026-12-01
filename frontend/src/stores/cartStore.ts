@@ -4,11 +4,9 @@ import type { CartItem, Product, ProductVariant } from '../types/models';
 interface CartState {
   items: CartItem[];
   add: (product: Product, variant: ProductVariant, quantity: number) => void;
-  syncProduct: (product: Product) => void;
   updateQuantity: (id: string, quantity: number) => void;
   toggle: (id: string) => void;
   remove: (id: string) => void;
-  removeSelected: () => void;
   clear: () => void;
 }
 
@@ -85,21 +83,6 @@ export const useCartStore = create<CartState>()(
               : item,
           ),
         })),
-      syncProduct: (product) => set((state) => {
-        let changed = false;
-        const items = state.items.map((item) => {
-          if (item.productId !== product.id) return item;
-          const variant = product.variants.find((entry) => entry.id === item.variantId);
-          if (!variant) return item;
-          const imageUrl = variant.imageUrl || product.images[0]?.url || item.imageUrl;
-          if (item.unitPrice === variant.price && item.imageUrl === imageUrl
-              && item.availableStock === variant.stockQuantity) return item;
-          changed = true;
-          return { ...item, unitPrice: variant.price, imageUrl,
-            availableStock: variant.stockQuantity };
-        });
-        return changed ? { items } : state;
-      }),
       toggle: (id) =>
         set((state) => ({
           items: state.items.map((item) =>
@@ -107,8 +90,6 @@ export const useCartStore = create<CartState>()(
           ),
         })),
       remove: (id) => set((state) => ({ items: state.items.filter((item) => item.id !== id) })),
-      removeSelected: () =>
-        set((state) => ({ items: state.items.filter((item) => !item.selected) })),
       clear: () => set({ items: [] }),
     }),
     {

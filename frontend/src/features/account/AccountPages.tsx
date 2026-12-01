@@ -20,7 +20,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useWishlistStore } from '../../stores/wishlistStore';
 import type { Address, OrderItem, OrderStatus } from '../../types/models';
 import { formatCurrency, formatDate, formatOrderStatus } from '../../utils/format';
-import { getCardImageUrl, showProductPlaceholder } from '../../utils/images';
+import { getCardImageUrl, getThumbnailUrl, showOriginalOrPlaceholder, showProductPlaceholder } from '../../utils/images';
 
 function AccountShell({ children }: { children: React.ReactNode }) {
   const logout = useAuthStore((state) => state.logout);
@@ -358,6 +358,29 @@ function AddressForm({
     </div>
   );
 }
+function OrderThumbnailStack({ items }: { items: OrderItem[] }) {
+  const thumbnails = items.slice(0, 3);
+  return (
+    <div
+      role="group"
+      aria-label="Ảnh sản phẩm trong đơn"
+      className="relative h-20 shrink-0"
+      style={{ width: 64 + (thumbnails.length - 1) * 14 }}
+    >
+      {thumbnails.map((item, index) => (
+        <img
+          key={item.id}
+          src={getThumbnailUrl(item.imageUrl)}
+          alt={item.productName}
+          onError={(event) => showOriginalOrPlaceholder(event, item.imageUrl)}
+          className="absolute top-1 h-[72px] w-16 rounded border border-white bg-slate-100 object-cover shadow-sm"
+          style={{ left: index * 12, transform: `rotate(${index * 5}deg)`, zIndex: thumbnails.length - index }}
+        />
+      ))}
+    </div>
+  );
+}
+
 export function OrdersPage() {
   const user = useAuthStore((state) => state.user)!;
   const [params, setParams] = useSearchParams();
@@ -441,18 +464,22 @@ export function OrdersPage() {
                       {order.paymentStatus === 'PENDING' && <Link className="text-sm font-semibold text-brand underline" to={`/account/orders/${order.id}`}>Xem mã QR</Link>}
                     </div>}
                   <div className="flex items-center gap-3">
-                    <Link
-                      to={productUrl}
-                      className="shrink-0 hover:opacity-80 transition-opacity"
-                      title={firstItem ? `Xem chi tiết ${firstItem.productName}` : 'Xem đơn hàng'}
-                    >
-                      <img
-                        src={firstItem?.imageUrl}
-                        alt={firstItem?.productName || ''}
-                        onError={showProductPlaceholder}
-                        className="w-16 h-20 object-cover rounded"
-                      />
-                    </Link>
+                    {order.items.length > 1 ? (
+                      <OrderThumbnailStack items={order.items} />
+                    ) : (
+                      <Link
+                        to={productUrl}
+                        className="shrink-0 hover:opacity-80 transition-opacity"
+                        title={firstItem ? `Xem chi tiết ${firstItem.productName}` : 'Xem đơn hàng'}
+                      >
+                        <img
+                          src={firstItem?.imageUrl || '/images/product-placeholder.svg'}
+                          alt={firstItem?.productName || ''}
+                          onError={showProductPlaceholder}
+                          className="w-16 h-20 object-cover rounded"
+                        />
+                      </Link>
+                    )}
                     <div className="flex-1 min-w-0">
                       <Link
                         to={productUrl}

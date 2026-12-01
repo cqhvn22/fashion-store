@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from app.core.db import connection
 from app.core.settings import AI_EMBEDDING_MODEL
 from app.services.model import embed
+from app.services.products import normalize_search
 
 EMBEDDING_INDEX_ID = f"{AI_EMBEDDING_MODEL}:ollama-v1"
 
@@ -146,20 +147,40 @@ def split_content(content: str, size: int = 800, overlap: int = 120) -> list[str
     clean = " ".join(content.split())
     if not clean:
         return []
-    return [clean[start:start + size] for start in range(0, len(clean), size - overlap)]
+    if not 0 <= overlap < size:
+        raise ValueError("Chunk overlap must be smaller than its size")
+    chunks = []
+    start = 0
+    while start < len(clean):
+        end = min(start + size, len(clean))
+        if end < len(clean):
+            boundary = clean.rfind(" ", start + size // 2, end)
+            if boundary != -1:
+                end = boundary
+        chunks.append(clean[start:end].strip())
+        if end == len(clean):
+            break
+        start = max(start + 1, end - overlap)
+        while start < end and clean[start - 1] != " ":
+            start += 1
+    return chunks
 
 
 def index_document(document_id: UUID, content: str) -> None:
-    chunks = split_content(content)
     try:
-        if not chunks:
-            raise ValueError("Document content is empty")
-        vectors = embed(chunks)
+        with connection() as db:
+            current = db.execute("SELECT title,content FROM knowledge_documents WHERE id=%s", (document_id,)).fetchone()
+        if current is None or current["content"] != content:
+            return
+        title = current["title"]
+        chunks = [] if response_rule(title, content) else split_content(content)
+        vectors = embed([f"{title}\n{chunk}" for chunk in chunks], keep_alive="2m") if chunks else []
         if len(vectors) != len(chunks):
             raise ValueError("Embedding count mismatch")
         with connection() as db:
-            current = db.execute("SELECT content FROM knowledge_documents WHERE id=%s", (document_id,)).fetchone()
-            if current is None or current["content"] != content:
+            latest = db.execute("SELECT title,content FROM knowledge_documents WHERE id=%s FOR UPDATE",
+                                (document_id,)).fetchone()
+            if latest != current:
                 return
             db.execute("DELETE FROM knowledge_chunks WHERE document_id=%s", (document_id,))
             for index, (chunk, vector) in enumerate(zip(chunks, vectors)):
@@ -219,8 +240,8 @@ def index_missing_policies() -> None:
     with connection() as db:
         rows = db.execute(
             "SELECT d.id,d.content FROM knowledge_documents d "
-            "WHERE d.id=ANY(%s) AND (d.status<>'INDEXED' OR NOT EXISTS "
-            "(SELECT 1 FROM knowledge_chunks c WHERE c.document_id=d.id AND c.embedding_model=%s))",
+            "WHERE d.status='PENDING' OR (d.id=ANY(%s) AND (d.status<>'INDEXED' OR NOT EXISTS "
+            "(SELECT 1 FROM knowledge_chunks c WHERE c.document_id=d.id AND c.embedding_model=%s)))",
             (ids, EMBEDDING_INDEX_ID),
         ).fetchall()
     for row in rows:
@@ -241,17 +262,25 @@ def retrieve(question: str, limit: int = 4) -> list[dict]:
                 (EMBEDDING_INDEX_ID,),
             ).fetchall()
         if rows:
-            query_vector = embed([question])[0]
+            try:
+                query_vector = embed([question], keep_alive="2m", timeout=8)[0]
+            except Exception:
+                logger.info("Using lexical knowledge retrieval while embeddings are unavailable")
+                query_vector = []
             ranked = []
             query_norm = math.sqrt(sum(value * value for value in query_vector))
+            terms = {word for word in re.findall(r"\w{2,}", normalize_search(question))
+                     if word not in {"toi", "minh", "ban", "shop", "cho", "nao", "duoc", "khong", "the", "gi", "sao"}}
             for row in rows:
                 if response_rule(row["title"], row["document_content"]):
                     continue
                 vector = row["embedding"]
-                if len(vector) != len(query_vector):
-                    continue
-                norm = math.sqrt(sum(value * value for value in vector))
+                norm = math.sqrt(sum(value * value for value in vector)) if len(vector) == len(query_vector) else 0
                 score = sum(a * b for a, b in zip(query_vector, vector)) / (norm * query_norm) if norm and query_norm else 0
+                title_terms = set(re.findall(r"\w+", normalize_search(row["title"])))
+                body_terms = set(re.findall(r"\w+", normalize_search(row["content"])))
+                lexical = (len(terms & title_terms) + 0.5 * len(terms & (body_terms - title_terms))) / max(1, len(terms))
+                score = max(score * 0.85 + lexical * 0.15, lexical * 0.85) if query_vector else lexical
                 if score > 0.2:
                     url, img = resolve_source_meta(row["title"])
                     ranked.append({**row, "source_url": url, "image_url": img, "score": max(0.0, min(1.0, score))})

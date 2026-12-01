@@ -20,7 +20,7 @@ import { readCheckoutDraft, saveCheckoutDraft } from '../../services/checkoutDra
 import { addressService, sameAddress } from '../../services/addresses';
 import { PayosPaymentModal } from '../../components/PayosPaymentModal';
 import { useDbAuth, useDbCatalog, useDbOrders } from '../../services/httpClient';
-import type { Address } from '../../types/models';
+import type { Address, CartItem, Product } from '../../types/models';
 const checkoutSchema = z.object({
   recipientName: z.string().trim().min(2, 'Vui lòng nhập họ tên').max(150, 'Họ tên tối đa 150 ký tự'),
   phone: z.string().regex(/^0\d{9}$/, 'Số điện thoại phải có 10 chữ số'),
@@ -153,18 +153,39 @@ export function CartPage() {
     </div>
   );
 }
+function applyCatalogToCheckout(items: CartItem[], products?: Product[]) {
+  if (!products) return items;
+  const productsById = new Map(products.map((product) => [product.id, product]));
+  return items.map((item) => {
+    const product = productsById.get(item.productId);
+    if (!product) return item;
+    const variant = product.variants.find((entry) => entry.id === item.variantId);
+    if (!variant) return { ...item, availableStock: 0 };
+    return {
+      ...item,
+      unitPrice: variant.price,
+      availableStock: variant.stockQuantity,
+      imageUrl: variant.imageUrl || product.images[0]?.url || item.imageUrl,
+    };
+  });
+}
+
 export function CheckoutPage() {
-  const cartItems = useCartStore((state) => state.items);
-  const items = cartItems.filter((item) => item.selected);
-  const removeSelected = useCartStore((state) => state.removeSelected);
-  const syncProduct = useCartStore((state) => state.syncProduct);
-  const productIds = [...new Set(items.map((item) => item.productId))];
-  const { data: currentProducts, isPending: checkingPrices, error: pricingError } = useQuery({
+  const [checkoutItems, setCheckoutItems] = useState(
+    () => useCartStore.getState().items.filter((item) => item.selected),
+  );
+  const productIds = [...new Set(checkoutItems.map((item) => item.productId))];
+  const {
+    data: currentProducts,
+    isPending: checkingPrices,
+    error: pricingError,
+    refetch: refreshProducts,
+  } = useQuery({
     queryKey: ['checkout-current-products', productIds],
     queryFn: () => Promise.all(productIds.map((id) => productService.byId(id))),
     enabled: useDbCatalog && productIds.length > 0,
   });
-  useEffect(() => { currentProducts?.forEach(syncProduct); }, [currentProducts, syncProduct]);
+  const items = applyCatalogToCheckout(checkoutItems, currentProducts);
   const user = useAuthStore((state) => state.user);
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -252,6 +273,14 @@ export function CheckoutPage() {
   };
   const subtotal = cartSubtotal(items);
   const tierQuote = useQuery({ queryKey: ['loyalty-quote', subtotal], queryFn: () => loyaltyService.quote(subtotal), enabled: useDbOrders && subtotal > 0 });
+  const checkoutLocked = isSubmitting || paymentOrderId !== null;
+  const hasStockShortage = items.some((item) => item.quantity > (item.availableStock ?? Infinity));
+  const changeQuantity = (item: CartItem, difference: number) => {
+    setCheckoutItems((current) => current.map((line) => line.id === item.id
+      ? { ...line, quantity: Math.max(1, Math.min(line.quantity + difference, item.availableStock ?? Infinity)) }
+      : line));
+    setServerError('');
+  };
   if (!items.length)
     return (
       <div className="container-shell py-10">
@@ -274,6 +303,7 @@ export function CheckoutPage() {
       />
       <form
         onSubmit={handleSubmit(async ({ note, ...address }) => {
+          if (paymentOrderId) return;
           if (!user) {
             navigate('/login', { state: { from: '/checkout' } });
             return;
@@ -282,14 +312,16 @@ export function CheckoutPage() {
           try {
             let confirmedItems = items;
             if (useDbCatalog) {
-              const fresh = await Promise.all(productIds.map((id) => productService.byId(id)));
-              fresh.forEach(syncProduct);
-              confirmedItems = useCartStore.getState().items.filter((item) => item.selected);
-              if (confirmedItems.some((item) => item.unitPrice >
-                  (items.find((old) => old.variantId === item.variantId)?.unitPrice ?? 0))) {
+              const { data: freshProducts } = await refreshProducts({ throwOnError: true });
+              confirmedItems = applyCatalogToCheckout(checkoutItems, freshProducts);
+              if (confirmedItems.some((item, index) => item.unitPrice > items[index].unitPrice)) {
                 setServerError('Giá sản phẩm đã thay đổi. Vui lòng xem lại tổng tiền rồi xác nhận lần nữa.');
                 return;
               }
+            }
+            if (confirmedItems.some((item) => item.quantity > (item.availableStock ?? Infinity))) {
+              setServerError('Tồn kho đã thay đổi. Vui lòng chỉnh lại số lượng trước khi đặt hàng.');
+              return;
             }
             if (rememberAddress && user) await saveCurrentAddress(address);
             const order = await orderService.create({ userId: user.id, items: confirmedItems, address, note,
@@ -298,7 +330,6 @@ export function CheckoutPage() {
               setPaymentOrderId(order.id);
               return;
             }
-            removeSelected();
             await client.invalidateQueries();
             navigate(`/checkout/success/${order.id}`);
           } catch (error) {
@@ -495,6 +526,8 @@ export function CheckoutPage() {
           <h2 className="text-xl font-bold mb-5">Đơn hàng của bạn</h2>
           {items.map((item) => {
             const productUrl = `/products/${item.productSlug || item.productId}`;
+            const variantLabel = `${item.productName} (${item.color} / ${item.size})`;
+            const availableStock = item.availableStock ?? Infinity;
             return (
               <div key={item.id} className="flex gap-3 border-b py-3">
                 <Link
@@ -517,20 +550,61 @@ export function CheckoutPage() {
                   />
                 </Link>
                 <div className="text-sm flex-1 min-w-0">
-                  <Link
-                    to={productUrl}
-                    className="hover:text-brand hover:underline font-bold text-ink inline-block"
-                    title={`Xem chi tiết ${item.productName}`}
-                  >
-                    <strong className="line-clamp-2">{item.productName}</strong>
-                  </Link>
+                  <div className="flex flex-wrap justify-between items-start gap-x-3 gap-y-1">
+                    <Link
+                      to={productUrl}
+                      className="flex-1 min-w-[7rem] hover:text-brand hover:underline font-bold text-ink"
+                      title={`Xem chi tiết ${item.productName}`}
+                    >
+                      <strong className="line-clamp-2">{item.productName}</strong>
+                    </Link>
+                    <span className="font-medium whitespace-nowrap">
+                      {formatCurrency(item.unitPrice * item.quantity)}
+                    </span>
+                  </div>
                   <p className="text-slate-500">
-                    {item.color} / {item.size} × {item.quantity}
+                    {item.color} / {item.size}
                   </p>
+                  <div className="flex flex-wrap justify-between items-center gap-2 mt-2">
+                    <div className="quantity-control" role="group" aria-label={`Số lượng ${variantLabel}`}>
+                      <button
+                        type="button"
+                        aria-label={`Giảm số lượng ${variantLabel}`}
+                        disabled={checkoutLocked || item.quantity <= 1}
+                        onClick={() => changeQuantity(item, -1)}
+                      >
+                        <Minus size={14} />
+                      </button>
+                      <span aria-live="polite">{item.quantity}</span>
+                      <button
+                        type="button"
+                        aria-label={`Tăng số lượng ${variantLabel}`}
+                        disabled={checkoutLocked || item.quantity >= availableStock}
+                        onClick={() => changeQuantity(item, 1)}
+                      >
+                        <Plus size={14} />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Xóa ${variantLabel}`}
+                      disabled={checkoutLocked}
+                      className="inline-flex items-center gap-1.5 py-2 text-xs font-medium text-brand hover:underline disabled:opacity-30"
+                      onClick={() => {
+                        setCheckoutItems((current) => current.filter((line) => line.id !== item.id));
+                        setServerError('');
+                      }}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      Xóa
+                    </button>
+                  </div>
+                  {item.quantity > availableStock && (
+                    <p className="field-error mt-2">
+                      {availableStock <= 0 ? 'Biến thể này đã hết hàng. Vui lòng xóa khỏi đơn.' : `Chỉ còn ${availableStock} sản phẩm. Vui lòng giảm số lượng.`}
+                    </p>
+                  )}
                 </div>
-                <span className="text-sm font-medium whitespace-nowrap">
-                  {formatCurrency(item.unitPrice * item.quantity)}
-                </span>
               </div>
             );
           })}
@@ -551,7 +625,7 @@ export function CheckoutPage() {
           </div>
           {pricingError && <p className="field-error mt-4">Không cập nhật được giá sản phẩm. Vui lòng thử lại.</p>}
           {serverError && <p className="field-error mt-4">{serverError}</p>}
-          <button disabled={isSubmitting || (useDbCatalog && (checkingPrices || !!pricingError))} className="btn-primary w-full mt-6">
+          <button disabled={checkoutLocked || hasStockShortage || (useDbCatalog && (checkingPrices || !!pricingError))} className="btn-primary w-full mt-6">
             {isSubmitting ? 'Đang xử lý...' : paymentMethod === 'PAYOS' ? 'Đặt hàng và hiện mã QR' : 'Xác nhận đặt hàng'}
           </button>
           <p className="text-xs text-slate-500 mt-3">
@@ -560,7 +634,7 @@ export function CheckoutPage() {
         </aside>
       </form>
       {paymentOrderId && <PayosPaymentModal orderId={paymentOrderId}
-        onClose={() => { removeSelected(); navigate(`/account/orders/${paymentOrderId}`); }} />}
+        onClose={() => navigate(`/account/orders/${paymentOrderId}`)} />}
     </div>
   );
 }

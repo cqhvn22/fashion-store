@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { OrdersPage, OrderDetailPage } from '../features/account/AccountPages';
@@ -158,6 +158,34 @@ describe('Điều hướng từ đơn hàng sang chi tiết sản phẩm', () =>
     expect(productLinks.length).toBe(2);
     expect(productLinks[0]).toHaveAttribute('href', '/products/ao-so-mi-linen-dang-rong');
     expect(productLinks[1]).toHaveAttribute('href', '/products/ao-so-mi-linen-dang-rong');
+  });
+
+  it('hiển thị ba ảnh xếp chồng không tương tác khi đơn có nhiều sản phẩm', async () => {
+    const [firstItem] = mockOrderWithSlug.items;
+    const [secondItem] = mockOrderFallbackId.items;
+    const thirdItem = { ...secondItem, id: 'item-3', productName: 'Tất nam', imageUrl: '/images/tat.jpg' };
+    vi.mocked(orderService.list).mockResolvedValue([
+      { ...mockOrderWithSlug, items: [firstItem, secondItem, thirdItem] },
+    ]);
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/account/orders']}>
+          <OrdersPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const stack = await screen.findByRole('group', { name: 'Ảnh sản phẩm trong đơn' });
+    const images = within(stack).getAllByRole('img');
+    expect(images.map((image) => image.getAttribute('alt'))).toEqual([
+      firstItem.productName, secondItem.productName, thirdItem.productName,
+    ]);
+    expect(images.map((image) => getComputedStyle(image).zIndex)).toEqual(['3', '2', '1']);
+    expect(stack.closest('a, button')).toBeNull();
+    expect(within(stack).queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Chi tiết đơn/ }))
+      .toHaveAttribute('href', '/account/orders/ord-test-slug');
   });
 
   it('hỗ trợ fallback điều hướng theo productId khi đơn hàng không có productSlug', async () => {

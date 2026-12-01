@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { CheckoutPage } from '../features/checkout/CheckoutPages';
@@ -132,5 +132,52 @@ describe('Chức năng địa chỉ đã lưu trong thanh toán', () => {
     // Kiểm tra trong service địa chỉ đã được lưu
     const saved = await addressService.list('test-user-1');
     expect(saved.some((item) => item.recipientName === 'Lê Thị B')).toBe(true);
+  });
+});
+
+describe('Chỉnh sản phẩm trong phần thanh toán', () => {
+  it('tính lại đơn khi sửa hoặc xóa sản phẩm và giữ nguyên giỏ hàng', () => {
+    const [shirt] = useCartStore.getState().items;
+    const originalCart = [
+      { ...shirt, availableStock: 2 },
+      { ...shirt, id: 'cart-item-2', variantId: 'var-02', productName: 'Tất nam', unitPrice: 101000 },
+    ];
+    useCartStore.setState({ items: originalCart });
+    const originalSavedCart = localStorage.getItem('fashionhub_cart');
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={new QueryClient()}>
+          <CheckoutPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+
+    const summary = within(screen.getByRole('complementary'));
+    const decrease = summary.getByRole('button', { name: /Giảm số lượng Áo thun cổ tròn/ });
+    const increase = summary.getByRole('button', { name: /Tăng số lượng Áo thun cổ tròn/ });
+    const address = screen.getByLabelText(/Địa chỉ chi tiết/i);
+    fireEvent.change(address, { target: { value: '456 Phố Mới' } });
+
+    expect(decrease).toBeDisabled();
+    expect(summary.getByText(/^330\.000 ₫$/)).toBeInTheDocument();
+    fireEvent.click(increase);
+    expect(useCartStore.getState().items).toEqual(originalCart);
+    expect(increase).toBeDisabled();
+    expect(summary.getAllByText(/^499\.000 ₫$/)).toHaveLength(2);
+    expect(summary.getByText(/^0 ₫$/)).toBeInTheDocument();
+
+    fireEvent.click(decrease);
+    expect(decrease).toBeDisabled();
+    fireEvent.click(summary.getByRole('button', { name: /Xóa Tất nam/ }));
+    expect(summary.queryByText('Tất nam')).not.toBeInTheDocument();
+    expect(summary.getByText(/^229\.000 ₫$/)).toBeInTheDocument();
+    expect(summary.getByText(/^30\.000 ₫$/)).toBeInTheDocument();
+    expect(address).toHaveValue('456 Phố Mới');
+
+    fireEvent.click(summary.getByRole('button', { name: /Xóa Áo thun cổ tròn/ }));
+    expect(screen.getByText('Chưa có sản phẩm để thanh toán')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Về giỏ hàng' })).toHaveAttribute('href', '/cart');
+    expect(useCartStore.getState().items).toEqual(originalCart);
+    expect(localStorage.getItem('fashionhub_cart')).toBe(originalSavedCart);
   });
 });

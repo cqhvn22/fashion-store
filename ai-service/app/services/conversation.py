@@ -24,11 +24,27 @@ def retrieval_query(message: str, *, sizing: bool) -> str:
     return f"tư vấn chọn size chiều cao cân nặng {message}" if sizing else message
 
 
+def shopping_followup(message: str, history: list[dict]) -> str | None:
+    """Carry the latest shopping goal into a short filter refinement."""
+    if not re.match(r"^\s*(?:(?:thế|vậy|còn|mình muốn)\s+)*(?:dưới|tối đa|không quá|màu|size|cỡ)\b",
+                    message, re.I):
+        return None
+    for turn in reversed(history[-4:]):
+        if turn.get("role") != "user":
+            continue
+        previous = turn.get("content", "")
+        if re.search(r"\b(?:áo|quần|mũ|túi|dép|giày|balo|outfit|phụ kiện)\b", previous, re.I):
+            return f"{message}. Sản phẩm đang tìm: {previous}"
+    return None
+
+
 def catalog_count_question(message: str) -> bool:
     query = message.casefold()
     return bool(
         re.search(r"(?:bao nhiêu|có mấy|tổng số|số lượng)", query)
-        and re.search(r"(?:sản phẩm|mặt hàng|mẫu hàng)", query)
+        and re.search(r"(?:sản phẩm|mặt hàng|mẫu hàng)(?:\s+(?:tất cả|đang hiển thị|tổng cộng|trong shop|của shop))?"
+                      r"(?:\s+là bao nhiêu)?\s*[?.!]*$", query)
+        and not re.search(r"\b(?:áo|quần|giày|dép|kho|còn|tồn|size|màu|danh mục)\b", query)
     )
 
 

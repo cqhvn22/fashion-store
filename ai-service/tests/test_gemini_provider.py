@@ -12,7 +12,7 @@ class GeminiProviderTests(unittest.TestCase):
     @patch("app.services.model.get_ollama_url", side_effect=AssertionError("Ollama chat must not run"))
     def test_gemini_is_the_answer_model(self, _ollama, gemini):
         result = generate_ai_chat("Xin chào", [], [], [])
-        self.assertEqual(result, "Gemini trả lời")
+        self.assertEqual(result.text, "Gemini trả lời")
         self.assertEqual(gemini.call_args.kwargs["model"], "gemini-flash-latest")
 
     @patch("app.services.model.AI_PROVIDER", "gemini")

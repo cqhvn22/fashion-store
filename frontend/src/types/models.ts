@@ -192,6 +192,9 @@ export interface ChatMessage {
   answerOrigin?: 'MODEL' | 'RULE' | 'NO_RESULTS' | 'PRODUCT_NEEDED' | 'UNSUPPORTED_FEATURE';
   provider?: string | null;
   requestedModel?: string | null;
+  actualModel?: string | null;
+  upstreamProvider?: string | null;
+  latencyMs?: number;
   sources?: ChatSource[];
   suggestedProductIds?: string[];
   createdAt: string;

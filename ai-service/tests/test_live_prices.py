@@ -31,7 +31,8 @@ class PersonalizationTests(unittest.TestCase):
     @patch("app.services.model.call_openrouter", return_value="Xin chào")
     def test_verified_tier_is_passed_to_model(self, call):
         generate_ai_chat("Có ưu đãi gì?", [], [], [], customer_context="Khách hạng Vàng có 200 điểm")
-        self.assertIn("hạng Vàng", call.call_args.kwargs["system_instruction"])
+        self.assertIn("hạng Vàng", call.call_args.kwargs["messages"][-1]["content"])
+        self.assertNotIn("hạng Vàng", call.call_args.kwargs["system_instruction"])
 
 
 if __name__ == "__main__":

@@ -24,7 +24,8 @@ class OpenRouterRagTests(unittest.TestCase):
             model="nvidia/nemotron-3-ultra-550b-a55b:free",
             messages=[{"role": "user", "content": "Áo mát"}],
         )
-        self.assertEqual(answer, "Áo phù hợp [SP1]")
+        self.assertEqual(answer.text, "Áo phù hợp [SP1]")
+        self.assertEqual(answer.model, "nvidia/nemotron-3-ultra-550b-a55b:free")
         self.assertEqual(post.call_count, 2)
         self.assertEqual(
             {call.kwargs["json"]["model"] for call in post.call_args_list},

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { chatService } from '../services/chat';
 import { httpClient } from '../services/httpClient';
@@ -61,13 +61,14 @@ describe('Chat dùng API AI', () => {
     expect(screen.getByText(/cân nhắc size L/i)).toBeInTheDocument();
   });
 
-  it('hiển thị câu trả lời có mã nguồn', () => {
+  it('ẩn mã tài liệu trong nội dung trả lời', () => {
     render(<MemoryRouter><FormattedChatMessage
       content="Theo bảng size [TL1]."
       sources={[{ documentId: 'size-1', title: 'Bảng size', excerpt: 'Size L',
         citation: 'TL1', url: '/size-guide' }]}
     /></MemoryRouter>);
-    expect(screen.getByText(/Theo bảng size/i)).toBeInTheDocument();
+    expect(screen.getByText('Theo bảng size.')).toBeInTheDocument();
+    expect(screen.queryByText('[TL1]')).not.toBeInTheDocument();
   });
 
   it('không lặp thẻ ảnh và nhiều liên kết cho cùng sản phẩm trong câu trả lời', () => {
@@ -102,5 +103,50 @@ describe('Chat dùng API AI', () => {
     expect(img).toHaveAttribute('src', '/images/products/ao-ni-7795.jpg');
     expect(screen.getByText('119.000 đ')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Áo Nỉ Basic Vải Xốp Loose L.3.7795/i })).toBeInTheDocument();
+  });
+
+  it('gắn ảnh vào tên sản phẩm trong ngoặc vuông và ẩn mã nguồn sản phẩm khỏi câu trả lời', () => {
+    const { container } = render(<MemoryRouter><FormattedChatMessage
+      content={'Có ba mẫu áo [SP1, SP2, SP3].\n1. [Áo Polo Regular L.4.3467] [SP3]\n- Giá bán: 199.000 đ\n- Điểm nổi bật: Dễ phối đồ (SP1, SP2, SP3) [SP3](/products/polo)'}
+      sources={[{
+        documentId: 'polo',
+        citation: 'SP3',
+        title: 'Áo Polo Regular L.4.3467',
+        excerpt: '199.000 đ',
+        imageUrl: '/images/polo.jpg',
+        url: '/products/polo',
+      }]}
+    /></MemoryRouter>);
+    expect(screen.getByText('Có ba mẫu áo.')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Áo Polo Regular L.4.3467' })).toHaveAttribute('src', '/images/polo.jpg');
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.getAllByText('199.000 đ')).toHaveLength(1);
+    expect(screen.getByText('Dễ phối đồ')).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/SP[1-3]/);
+  });
+
+  it('liệt kê đầy đủ nguồn ở cuối, gồm cả sản phẩm đã có ảnh trong nội dung', async () => {
+    vi.spyOn(httpClient, 'post').mockResolvedValue({
+      data: { data: {
+        id: 'answer-sources', role: 'ASSISTANT',
+        content: 'Mình gợi ý các mẫu sau [SP1, SP2].\n1. **Áo Polo A** [SP1]\nBạn có thể xem thêm bảng size [TL1].',
+        sources: [
+          { documentId: 'a', title: 'Áo Polo A', url: '/products/a', imageUrl: '/images/a.jpg', citation: 'SP1' },
+          { documentId: 'b', title: 'Áo Polo B', url: '/products/b', citation: 'SP2' },
+          { documentId: 'guide', title: 'Bảng size', url: '/size-guide', citation: 'TL1' },
+        ],
+      } },
+    });
+    const { container } = render(<MemoryRouter><ChatWidget /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: /Tư vấn mua sắm/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gợi ý áo đẹp' }));
+    const sources = await screen.findByRole('region', { name: 'Nguồn tham khảo' });
+    expect(within(sources).getAllByRole('link')).toHaveLength(3);
+    expect(within(sources).getByRole('link', { name: 'Áo Polo A' })).toHaveAttribute('href', '/products/a');
+    expect(within(sources).getByRole('link', { name: 'Bảng size' })).toHaveAttribute('href', '/size-guide');
+    const inlineImage = screen.getByRole('img', { name: 'Áo Polo A' });
+    expect(sources.contains(inlineImage)).toBe(false);
+    expect(inlineImage.compareDocumentPosition(sources) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container).not.toHaveTextContent(/\b(?:SP|TL)\d+\b/);
   });
 });

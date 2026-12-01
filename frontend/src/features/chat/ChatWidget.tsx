@@ -12,6 +12,7 @@ import { Link } from 'react-router-dom';
 import { chatService } from '../../services/chat';
 import { readLocal, writeLocal } from '../../services/storage';
 import { useAuthStore } from '../../stores/authStore';
+import { showProductPlaceholder } from '../../utils/images';
 import type { ChatMessage, ChatSource } from '../../types/models';
 
 const prompts = [
@@ -22,164 +23,56 @@ const prompts = [
 ];
 
 function renderInline(text: string): React.ReactNode[] {
-  const elements: React.ReactNode[] = [];
-  const regex = /(\*\*.*?\*\*|\*.*?\*|\[.*?\]\(.*?\)|\bhttps?:\/\/[^\s\)]+)/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = regex.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      elements.push(text.substring(lastIndex, match.index));
+  // Link only via server-provided sources. Model-written URLs remain plain text.
+  return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g).map((part, index) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return <strong key={index} className="font-bold text-slate-900">{part.slice(2, -2)}</strong>;
     }
-    const token = match[0];
-    if (token.startsWith('**') && token.endsWith('**')) {
-      const inner = token.slice(2, -2);
-      elements.push(
-        <strong key={`b-${match.index}`} className="font-bold text-slate-900">
-          {inner}
-        </strong>,
-      );
-    } else if (token.startsWith('*') && token.endsWith('*')) {
-      const inner = token.slice(1, -1);
-      elements.push(
-        <em key={`i-${match.index}`} className="italic text-slate-700">
-          {inner}
-        </em>,
-      );
-    } else if (token.startsWith('[') && token.includes('](') && token.endsWith(')')) {
-      const closeBracket = token.indexOf('](');
-      const linkText = token.slice(1, closeBracket);
-      const linkUrl = token.slice(closeBracket + 2, -1);
-      elements.push(
-        <a
-          key={`a-${match.index}`}
-          href={linkUrl}
-          className="text-brand hover:underline font-semibold"
-          target={linkUrl.startsWith('/') ? undefined : '_blank'}
-          rel="noreferrer"
-        >
-          {linkText}
-        </a>,
-      );
-    } else if (token.startsWith('http://') || token.startsWith('https://')) {
-      elements.push(
-        <a
-          key={`url-${match.index}`}
-          href={token}
-          target="_blank"
-          rel="noreferrer"
-          className="text-brand hover:underline text-xs break-all"
-        >
-          {token}
-        </a>,
-      );
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return <em key={index}>{part.slice(1, -1)}</em>;
     }
-    lastIndex = regex.lastIndex;
-  }
-  if (lastIndex < text.length) {
-    elements.push(text.substring(lastIndex));
-  }
-  return elements.length > 0 ? elements : [text];
+    return part;
+  });
 }
 
-interface MatchedProduct {
-  title: string;
-  url: string;
-  imageUrl: string;
-  price?: string;
+const citationCode = String.raw`\b(?:SP|TL)\d+\b`;
+const citationItem = String.raw`(?:\[\s*${citationCode}\s*\]|${citationCode})`;
+const citationSeparator = String.raw`(?:\s*[,;/:–—-]\s*(?:(?:và|hoặc)\s+)?|\s+(?:và|hoặc)\s+|\s*)`;
+const citationList = String.raw`${citationItem}(?:${citationSeparator}${citationItem})*`;
+const bracketedCitations = String.raw`\[\s*${citationList}\s*\](?:\([^()\s]+\))?`;
+const citations = new RegExp(String.raw`\(\s*(?:${bracketedCitations}|${citationList})\s*\)|${bracketedCitations}|${citationList}`, 'gi');
+
+function withoutCitations(text: string) {
+  return text.replace(citations, '').replace(/[ \t]+(?=[,.!?;:)])/g, '').replace(/ {2,}/g, ' ').trim();
 }
 
-function normalizeProductUrl(url?: string): string {
-  if (!url) return '';
-  try {
-    if (url.startsWith('http://') || url.startsWith('https://')) {
-      const parsed = new URL(url);
-      if (parsed.pathname.startsWith('/products/')) {
-        return parsed.pathname;
-      }
-    }
-  } catch {}
-  return url;
+const numberedLine = /^(?:#{1,6}\s*)?(\d+)[.)]\s+(.*)$/;
+
+function productOnHeading(line: string, sources: ChatSource[] = []) {
+  const numbered = line.trim().match(numberedLine);
+  const item = numbered?.[2] ?? line.trim().match(/^[-*•]\s+(.*)$/)?.[1];
+  if (!item) return undefined;
+  const candidates = sources.filter(source => source.url?.startsWith('/products/'));
+  const title = withoutCitations(item)
+    .replace(/[*_\[\]]/g, '').normalize('NFC').trim().toLocaleLowerCase('vi');
+  const named = candidates
+    .filter(source => {
+      const name = source.title.normalize('NFC').trim().toLocaleLowerCase('vi');
+      return title === name || /^[\s:–—(]/.test(title.slice(name.length)) && title.startsWith(name);
+    })
+    .sort((a, b) => b.title.length - a.title.length)[0];
+  const citation = numbered && item.match(/\bSP\d+\b/i)?.[0]?.toUpperCase();
+  return named ?? candidates.find(source => citation && source.citation === citation);
 }
 
-function findProductInSources(
-  title: string,
-  sources?: ChatSource[],
-  itemIndex?: number,
-): MatchedProduct | null {
-  if (!sources || sources.length === 0) return null;
-  const productSources = sources.filter((s) => s.url && s.url.includes('/products/'));
-  if (productSources.length === 0) return null;
-
-  const clean = (title || '')
-    .replace(/^\[SP\d+\]\s*/i, '')
-    .replace(/\[SP\d+\]/gi, '')
-    .replace(/^[\d\.\)\s•*-]+/, '')
-    .replace(/[*_#]/g, '')
-    .trim()
-    .toLowerCase();
-
-  const codeMatch = clean.match(/([a-z]\.\d+\.\d+)/i) || clean.match(/(p\d{6,})/i);
-  const code = codeMatch ? codeMatch[1].toLowerCase() : null;
-  const cleanTitleOnly = clean.split(/[—\-|]/)[0].trim();
-
-  for (const s of productSources) {
-    const sTitle = (s.title || '').replace(/[*_#]/g, '').trim().toLowerCase();
-    const sUrl = (s.url || '').toLowerCase();
-
-    if (
-      sTitle === clean ||
-      sTitle === cleanTitleOnly ||
-      (clean.length > 5 && sTitle.includes(cleanTitleOnly)) ||
-      (cleanTitleOnly.length > 5 && clean.includes(sTitle)) ||
-      (code && (sTitle.includes(code) || sUrl.includes(code)))
-    ) {
-      let priceStr = '';
-      if (s.excerpt) {
-        const matchPrice = s.excerpt.match(/(\d[\d\.,]*\s*(?:đ|vnđ|vnd))/i);
-        if (matchPrice) priceStr = matchPrice[1];
-      }
-      return {
-        title: s.title || title,
-        url: normalizeProductUrl(s.url),
-        imageUrl: s.imageUrl || '',
-        price: priceStr || undefined,
-      };
-    }
-  }
-
-  // Fallback by index (itemIndex 0 -> productSources[0])
-  if (typeof itemIndex === 'number' && itemIndex >= 0 && itemIndex < productSources.length) {
-    const s = productSources[itemIndex];
-    let priceStr = '';
-    if (s.excerpt) {
-      const matchPrice = s.excerpt.match(/(\d[\d\.,]*\s*(?:đ|vnđ|vnd))/i);
-      if (matchPrice) priceStr = matchPrice[1];
-    }
-    return {
-      title: s.title || title,
-      url: normalizeProductUrl(s.url),
-      imageUrl: s.imageUrl || '',
-      price: priceStr || undefined,
-    };
-  }
-
-  return null;
-}
-
-export function FormattedChatMessage({
-  content,
-  sources,
-}: {
-  content: string;
-  sources?: ChatSource[];
-}) {
+export function FormattedChatMessage({ content, sources }: { content: string; sources?: ChatSource[] }) {
   const lines = content.split('\n');
   const nodes: React.ReactNode[] = [];
 
   for (let i = 0; i < lines.length; i++) {
-    const rawLine = lines[i];
-    const trimmed = rawLine.trim();
+    const rawLine = lines[i].trim();
+    const trimmed = withoutCitations(rawLine);
+    const source = productOnHeading(rawLine, sources);
 
     if (!trimmed) {
       nodes.push(<div key={`empty-${i}`} className="h-1.5" />);
@@ -192,100 +85,32 @@ export function FormattedChatMessage({
       continue;
     }
 
-    // 1. Numbered item: "1. **Áo Phông Regular...**" or "### 1. **Áo Phông Loose...** (Giá rẻ...)" or "1) Áo Phông..."
-    const numMatch = trimmed.match(
-      /^(?:#{1,6}\s*|[#*•-]+\s*)?(\d+)[.\)]\s+(.*)$/,
-    );
-    if (numMatch && numMatch[1] && numMatch[2]) {
-      const num = numMatch[1];
-      const rawLineContent = numMatch[2].trim();
-      // Extract bold product name if present, otherwise strip markdown
-      const boldMatch = rawLineContent.match(/\*\*([^*]+)\*\*/);
-      const linkMatch = rawLineContent.match(/\[([^\]]+)\]\([^)]+\)/);
-      const rawTitle = (boldMatch ? boldMatch[1] : linkMatch ? linkMatch[1] : rawLineContent)
-        .replace(/[*_#]/g, '')
-        .trim();
-      const extraText = boldMatch
-        ? rawLineContent.replace(boldMatch[0], '').replace(/^[-(—\s]+|[)-]+$/g, '').trim()
-        : '';
-
-      const numInt = parseInt(num, 10);
-      const product = findProductInSources(
-        rawTitle,
-        sources,
-        !isNaN(numInt) ? numInt - 1 : undefined,
-      );
-
-      const hasSubsequentPriceLine = lines
-        .slice(i + 1, i + 5)
-        .some(
-          (l) =>
-            /^(?:[-*•|]\s*)?(?:\*\*([^*:]+):\*\*|\*\*([^*:]+)\*\*:\s*|([A-Za-zÀ-ỹ\s]{2,20}):)/.test(
-              l.trim(),
-            ) && l.toLowerCase().includes('giá'),
+    const numbered = trimmed.match(numberedLine);
+    if (numbered || source) {
+      if (source?.url) {
+        const price = source.excerpt?.match(/\d[\d.,]*\s*(?:đ|vnđ|vnd)/i)?.[0];
+        const hasPrice = /^[-*\s]*(?:giá bán|giá từ|giá)[*\s]*:/i.test(lines[i + 1]?.trim() ?? '');
+        const number = rawLine.match(numberedLine)?.[1];
+        nodes.push(
+          <Link key={i} to={source.url} className="my-2 flex items-center gap-2.5 border rounded-lg bg-white p-2 hover:border-brand">
+            {source.imageUrl && (
+              <img className="size-12 shrink-0 rounded object-cover" src={source.imageUrl} alt={source.title}
+                onError={showProductPlaceholder} />
+            )}
+            <div className="min-w-0">
+              <p className="text-sm">
+                {number && `${number}. `}<strong>{source.title}</strong>
+              </p>
+              {price && !hasPrice && <p className="text-xs text-brand">{price}</p>}
+            </div>
+          </Link>,
         );
-
-      nodes.push(
-        <div
-          key={`item-${i}`}
-          className="mt-3.5 first:mt-0 pt-2.5 first:pt-0 border-t border-slate-200/80 first:border-0"
-        >
-          {product ? (
-            <div className="flex items-center gap-3 p-2.5 mb-2 rounded-xl bg-white border border-slate-200/90 shadow-sm hover:border-brand/40 transition">
-              {product.imageUrl ? (
-                <img
-                  src={product.imageUrl}
-                  alt={product.title}
-                  className="w-14 h-14 sm:w-16 sm:h-16 object-cover rounded-lg shrink-0 border border-slate-100 bg-slate-50 shadow-sm"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).src =
-                      '/images/product-placeholder.svg';
-                  }}
-                />
-              ) : null}
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 mb-1">
-                  <span className="w-5 h-5 rounded-full text-xs font-bold flex items-center justify-center shrink-0 bg-brand/10 text-brand">
-                    {num}
-                  </span>
-                  <Link
-                    to={product.url}
-                    className="font-bold text-slate-900 text-sm hover:text-brand transition no-underline truncate"
-                    title={product.title}
-                  >
-                    {rawTitle}
-                    {extraText ? (
-                      <span className="text-xs font-normal text-slate-500 ml-1.5 italic">
-                        ({extraText})
-                      </span>
-                    ) : null}
-                  </Link>
-                </div>
-                {product.price && !hasSubsequentPriceLine ? (
-                  <div className="text-red-600 font-bold text-xs sm:text-sm pl-6 sm:pl-7">
-                    {product.price}
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-5 h-5 rounded-full text-xs font-bold flex items-center justify-center shrink-0 bg-brand/10 text-brand">
-                  {num}
-                </span>
-                <span className="font-bold text-slate-900 text-sm truncate">
-                  {rawTitle}
-                  {extraText ? (
-                    <span className="text-xs font-normal text-slate-500 ml-1.5 italic">
-                      ({extraText})
-                    </span>
-                  ) : null}
-                </span>
-              </div>
-            </div>
-          )}
-        </div>,
+        continue;
+      }
+      if (numbered) nodes.push(
+        <p key={i} className="mt-2 text-sm font-medium leading-relaxed">
+          {numbered[1]}. {renderInline(numbered[2])}
+        </p>,
       );
       continue;
     }
@@ -370,25 +195,6 @@ export function FormattedChatMessage({
     const bulletMatch = trimmed.match(/^[-*•]\s+(.*)$/);
     if (bulletMatch) {
       const contentText = bulletMatch[1];
-      // Check if bullet itself is a bold product name: "- **Áo Polo Regular...**"
-      const boldProdMatch = contentText.match(/^\*\*([^*]+)\*\*$/);
-      if (boldProdMatch) {
-        const prod = findProductInSources(boldProdMatch[1], sources);
-        if (prod) {
-          nodes.push(
-            <div
-              key={`bullet-prod-${i}`}
-              className="mt-3.5 first:mt-0 pt-2.5 first:pt-0 border-t border-slate-200/80 first:border-0"
-            >
-              <Link to={prod.url} className="font-bold text-slate-900 text-sm hover:text-brand no-underline">
-                {prod.title}
-              </Link>
-            </div>,
-          );
-          continue;
-        }
-      }
-
       nodes.push(
         <div key={`bullet-${i}`} className="flex items-start gap-2 py-0.5 text-xs sm:text-sm text-slate-700">
           <span className="text-brand shrink-0 mt-0.5 font-bold">•</span>
@@ -541,7 +347,10 @@ function ChatPanel({ expanded = false }: { expanded?: boolean }) {
             </div>
           </div>
         )}
-        {messages.map((message) => (
+        {messages.map((message) => {
+          const inline = new Set(message.content.split('\n').map(line => productOnHeading(line, message.sources)));
+          const sources = message.sources ?? [];
+          return (
           <div
             key={message.id}
             className={message.role === 'USER' ? 'chat-message-user' : 'chat-message-bot'}
@@ -551,16 +360,16 @@ function ChatPanel({ expanded = false }: { expanded?: boolean }) {
             ) : (
               <FormattedChatMessage content={message.content} sources={message.sources} />
             )}
-            {message.sources && message.sources.length > 0 && (
-              <div className="mt-3 pt-2.5 border-t border-slate-200/80 space-y-2 w-full min-w-0 overflow-hidden">
+            {sources.length > 0 && (
+              <section aria-label="Nguồn tham khảo" className="mt-3 pt-2.5 border-t border-slate-200/80 space-y-2 w-full min-w-0 overflow-hidden">
                 <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
                   Nguồn tham khảo:
                 </span>
                 <div className="grid grid-cols-1 gap-2 w-full min-w-0">
-                  {message.sources.map((source, idx) => {
+                  {sources.map((source, idx) => {
                     const cardContent = (
                       <div className="flex items-center gap-2.5 p-2 rounded-xl bg-white border border-slate-200/90 shadow-sm hover:border-brand/60 hover:bg-orange-50/30 hover:shadow transition-all duration-150 group text-left w-full min-w-0 overflow-hidden box-border">
-                        {source.imageUrl ? (
+                        {source.imageUrl && !inline.has(source) ? (
                           <img
                             src={source.imageUrl}
                             alt={source.title}
@@ -576,7 +385,7 @@ function ChatPanel({ expanded = false }: { expanded?: boolean }) {
                         )}
                         <div className="min-w-0 flex-1 overflow-hidden">
                           <p className="text-xs font-bold text-slate-800 truncate group-hover:text-brand transition">
-                            {source.citation ? `[${source.citation}] ` : ''}{source.title}
+                            {source.title}
                           </p>
                           {source.excerpt && (
                             <p className="text-[11px] text-slate-500 truncate mt-0.5">
@@ -590,35 +399,26 @@ function ChatPanel({ expanded = false }: { expanded?: boolean }) {
                       </div>
                     );
 
-                    return source.url ? (
-                      source.url.startsWith('/') ? (
+                    const sourceKey = source.citation ?? `${source.documentId}-${idx}`;
+                    const internalUrl = source.url?.startsWith('/') && !source.url.startsWith('//');
+                    return internalUrl && source.url ? (
                         <Link
-                          key={source.documentId || idx}
+                          key={sourceKey}
                           to={source.url}
                           className="block w-full min-w-0 no-underline"
                         >
                           {cardContent}
                         </Link>
-                      ) : (
-                        <a
-                          key={source.documentId || idx}
-                          href={source.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="block w-full min-w-0 no-underline"
-                        >
-                          {cardContent}
-                        </a>
-                      )
                     ) : (
-                      <div key={source.documentId || idx} className="w-full min-w-0">{cardContent}</div>
+                      <div key={sourceKey} className="w-full min-w-0">{cardContent}</div>
                     );
                   })}
                 </div>
-              </div>
+              </section>
             )}
           </div>
-        ))}
+          );
+        })}
         {pending && <div className="chat-message-bot text-slate-500">Đang trả lời...</div>}
         {error && <p className="field-error text-sm">{error}</p>}
         <div ref={messagesEndRef} />

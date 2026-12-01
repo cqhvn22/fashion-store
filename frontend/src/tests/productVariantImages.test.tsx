@@ -6,6 +6,7 @@ import { ProductDetailPage } from '../features/catalog/CatalogPages';
 import { ProductCard } from '../components/ProductCard';
 import { seedProducts } from '../mocks/catalog';
 import { productService } from '../services/catalog';
+import { useCartStore } from '../stores/cartStore';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -119,5 +120,39 @@ describe('ảnh theo biến thể', () => {
     // Bấm xem ảnh 2 -> ảnh chính đổi sang ảnh 2
     fireEvent.click(screen.getByRole('button', { name: 'Xem ảnh 2' }));
     expect(screen.getByTestId('product-main-image')).toHaveAttribute('src', product.images[1].url);
+  });
+});
+
+describe('thêm vào giỏ từ thẻ sản phẩm', () => {
+  it('thêm một sản phẩm có duy nhất một biến thể và giữ số lượng trong giới hạn tồn kho', () => {
+    useCartStore.getState().clear();
+    const variant = { ...seedProducts[0].variants[0], stockQuantity: 1 };
+    const product = { ...seedProducts[0], variants: [variant] };
+    render(<MemoryRouter><ProductCard product={product} /></MemoryRouter>);
+
+    const button = screen.getByRole('button', { name: /Thêm vào giỏ hàng/ });
+    fireEvent.click(button);
+    expect(useCartStore.getState().items).toEqual([
+      expect.objectContaining({ productId: product.id, variantId: variant.id, quantity: 1 }),
+    ]);
+    expect(screen.getByRole('status')).toHaveTextContent('Đã thêm vào giỏ');
+
+    fireEvent.click(button);
+    expect(useCartStore.getState().items[0].quantity).toBe(1);
+    expect(screen.getByRole('status')).toHaveTextContent('Đã đạt giới hạn tồn kho');
+    useCartStore.getState().clear();
+  });
+
+  it('vô hiệu hóa nút khi chỉ còn biến thể hết hàng hoặc đã ẩn', () => {
+    const variant = seedProducts[0].variants[0];
+    const product = {
+      ...seedProducts[0],
+      variants: [
+        { ...variant, stockQuantity: 0 },
+        { ...variant, id: 'inactive', stockQuantity: 2, isActive: false },
+      ],
+    };
+    render(<MemoryRouter><ProductCard product={product} /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: /Hết hàng/ })).toBeDisabled();
   });
 });

@@ -5,6 +5,7 @@ import type { Product } from '../types/models';
 import { formatCurrency } from '../utils/format';
 import { getCardImageUrl, getThumbnailUrl, showOriginalOrPlaceholder } from '../utils/images';
 import { useWishlistStore } from '../stores/wishlistStore';
+import { ProductQuickAdd } from './ProductQuickAdd';
 
 export function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {
   const liked = useWishlistStore((state) => state.ids.includes(product.id));
@@ -240,6 +241,7 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
           </span>
           <span>Đã bán {product.soldCount}</span>
         </div>
+        <ProductQuickAdd product={product} preferredColor={selectedColor} />
       </div>
     </article>
   );

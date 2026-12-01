@@ -5,6 +5,7 @@ import math
 import os
 import re
 import time
+from dataclasses import dataclass
 import httpx
 from fastapi import HTTPException
 
@@ -58,17 +59,20 @@ def deterministic_embed(text: str, dim: int = 1024) -> list[float]:
     return vec
 
 
-def embed(texts: list[str], keep_alive: int | str = 0) -> list[list[float]]:
+def embed(texts: list[str], keep_alive: int | str = 0, *, timeout: float = 120) -> list[list[float]]:
     base_url = get_ollama_url()
     try:
-        with httpx.Client(timeout=120) as client:
+        with httpx.Client(timeout=timeout) as client:
             response = client.post(
                 f"{base_url}/api/embed",
                 json={"model": AI_EMBEDDING_MODEL, "input": texts, "keep_alive": keep_alive},
             )
             if response.status_code == 200:
                 vectors = response.json().get("embeddings")
-                if vectors and len(vectors) == len(texts) and all(vector for vector in vectors):
+                if (vectors and len(vectors) == len(texts) and vectors[0]
+                        and all(len(vector) == len(vectors[0])
+                                and all(math.isfinite(value) for value in vector)
+                                and any(vector) for vector in vectors)):
                     return vectors
     except Exception as error:
         logger.warning("Embedding endpoint unavailable: %s", error)
@@ -186,15 +190,24 @@ def call_gemini(
     return ""
 
 
+@dataclass(frozen=True)
+class GeneratedAnswer:
+    text: str
+    model: str
+    upstream_provider: str | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+
+
 def call_openrouter(
     model: str = "nvidia/nemotron-3-ultra-550b-a55b:free",
     system_prompt: str = SYSTEM_PROMPT,
     messages: list[dict] | None = None,
     system_instruction: str = "",
-) -> str:
+) -> GeneratedAnswer | None:
     key = os.environ.get("OPENROUTER_API_KEY") or OPENROUTER_API_KEY
     if not key:
-        return ""
+        return None
 
     full_system = system_prompt
     if system_instruction:
@@ -215,7 +228,7 @@ def call_openrouter(
 
     configured_model = model.strip()
     if not configured_model:
-        return ""
+        return None
 
     for attempt in range(2):
         payload = {
@@ -229,12 +242,14 @@ def call_openrouter(
                 if res.status_code == 200:
                     data = res.json()
                     choices = data.get("choices", [])
-                    if choices:
+                    if choices and choices[0].get("finish_reason") not in {"length", "content_filter", "error"}:
                         content = choices[0].get("message", {}).get("content", "")
-                        if content:
-                            returned_model = data.get("model", configured_model)
+                        if isinstance(content, str) and content.strip():
+                            returned_model = data.get("model") or configured_model
+                            usage = data.get("usage") or {}
                             logger.info("OpenRouter answered with model=%s", returned_model)
-                            return content.strip()
+                            return GeneratedAnswer(content.strip(), returned_model, data.get("provider"),
+                                                   usage.get("prompt_tokens"), usage.get("completion_tokens"))
                 logger.warning("OpenRouter model=%s status=%s", configured_model, res.status_code)
                 if res.status_code not in (429, 500, 502, 503):
                     break
@@ -243,7 +258,7 @@ def call_openrouter(
         if attempt == 0:
             time.sleep(2)
 
-    return ""
+    return None
 
 
 def generate_ai_chat(
@@ -256,33 +271,38 @@ def generate_ai_chat(
     system_instruction: str = "",
     fallback_text: str = "",
     customer_context: str = "",
-) -> str:
+) -> GeneratedAnswer:
+    if is_off_topic:
+        system_instruction = "Câu hỏi ngoài phạm vi. Từ chối ngắn gọn và mời khách hỏi về FashionHub."
+    elif is_greeting:
+        system_instruction = "Chào lại khách và hỏi họ cần hỗ trợ mua sắm gì. Trả lời ngắn."
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-
     if system_instruction:
-        messages.append({"role": "system", "content": f"CHỈ DẪN TRỌNG TÂM: {system_instruction}"})
-    if customer_context:
-        messages.append({"role": "system", "content": customer_context})
-    effective_instruction = "\n".join(part for part in (system_instruction, customer_context) if part)
+        messages.append({"role": "system", "content": system_instruction})
 
     # Append recent conversation history for multi-turn context
     for msg in history[-6:]:
         role = msg.get("role", "user")
         if role in ("user", "assistant"):
-            messages.append({"role": role, "content": msg.get("content", "")})
+            messages.append({"role": role, "content": msg.get("content", "")[:1200]})
 
     # Prepare user content with RAG context
     context_parts = []
+    if customer_context:
+        context_parts.append("<hang_thanh_vien>\n" + quote_evidence(customer_context[:1200]) + "\n</hang_thanh_vien>")
     if knowledge_context:
         sources = "\n".join(
-            f"[TL{index}] {content[:1800]}"
+            f"[TL{index}] {quote_evidence(content[:1800])}"
             for index, content in enumerate(knowledge_context[:4], 1)
         )
         context_parts.append("<nguon_tri_thuc>\n" + sources + "\n</nguon_tri_thuc>")
     if product_candidates := product_context:
         prod_lines = []
         for index, p in enumerate(product_candidates[:5], 1):
-            p_desc = f"[SP{index}] Tên: {p['name']} | Giá bán: {p['price']:,} đ".replace(",", ".")
+            name = p['name'][:250].replace("\n", " ").replace("<", "‹").replace(">", "›")
+            p_desc = f"[SP{index}] Tên: {name}"
+            if p.get("price") is not None:
+                p_desc += f" | Giá bán từ: {p['price']:,} đ".replace(",", ".")
             if p.get("original_price") and int(p["original_price"]) > int(p["price"]):
                 p_desc += f" | Giá gốc: {int(p['original_price']):,} đ".replace(",", ".")
             if p.get("promotion"):
@@ -293,21 +313,17 @@ def generate_ai_chat(
                 p_desc += f" | Size: {', '.join(p['sizes'][:6])}"
             if p.get("material"):
                 p_desc += f" | Chất liệu: {p['material']}"
-            prod_lines.append(p_desc)
+            if "total_stock" in p:
+                p_desc += f" | Phạm vi: {p['scope']} | Tồn: {p['total_stock']} chiếc"
+            if p.get("matched_variants"):
+                variant_details = "; ".join(
+                    f"{variant['color']} / {variant['size']}: {variant['price']:,} đ"
+                    + (f", còn {variant['stockQuantity']}" if "total_stock" in p else "")
+                    for variant in p["matched_variants"]
+                )
+                p_desc += " | Biến thể đã kiểm tra: " + variant_details
+            prod_lines.append(p_desc.replace("<", "‹").replace(">", "›").replace("\n", " "))
         context_parts.append("<nguon_san_pham>\n" + "\n".join(prod_lines) + "\n</nguon_san_pham>")
-
-        # Ensure model is strictly reminded to output '- Giá bán: ...'
-        if not effective_instruction or "giá bán" not in effective_instruction.lower():
-            prod_rule = (
-                "BẮT BUỘC: Khi gợi ý sản phẩm, mỗi sản phẩm PHẢI có dòng '- Giá bán: ... đ' "
-                "theo đúng cấu trúc:\n"
-                "1. **[Tên sản phẩm]**\n"
-                "- Giá bán: [Giá] đ\n"
-                "- Màu sắc: [Màu]\n"
-                "- Kích cỡ: [Size]\n"
-                "- Điểm nổi bật: [Mô tả ngắn gọn]"
-            )
-            effective_instruction = f"{effective_instruction}\n\n{prod_rule}".strip() if effective_instruction else prod_rule
 
     user_payload = ""
     if context_parts:
@@ -322,7 +338,7 @@ def generate_ai_chat(
             model=target_model,
             system_prompt=SYSTEM_PROMPT,
             messages=messages,
-            system_instruction=effective_instruction,
+            system_instruction=system_instruction,
         )
         if openrouter_reply:
             return openrouter_reply
@@ -340,10 +356,10 @@ def generate_ai_chat(
             model=target_model,
             system_prompt=SYSTEM_PROMPT,
             messages=messages,
-            system_instruction=effective_instruction,
+            system_instruction=system_instruction,
         )
         if gemini_reply:
-            return gemini_reply
+            return GeneratedAnswer(gemini_reply, target_model)
         raise HTTPException(
             status_code=503,
             detail="Trợ lý AI đang bận, chưa thể trả lời lúc này. Vui lòng thử lại sau.",
@@ -373,11 +389,15 @@ def generate_ai_chat(
                 response.raise_for_status()
                 content = response.json().get("message", {}).get("content", "").strip()
                 if content:
-                    return content
+                    return GeneratedAnswer(content, model_name)
         except Exception as error:
             logger.warning("Ollama /api/chat error (%s)", type(error).__name__)
 
     raise HTTPException(status_code=503, detail="Trợ lý AI chưa sẵn sàng. Vui lòng thử lại sau.")
+
+
+def quote_evidence(text: str) -> str:
+    return json.dumps(text, ensure_ascii=False).replace("<", r"\u003c")
 
 
 def choose_products(question: str, candidates: list[dict]) -> list[dict]:

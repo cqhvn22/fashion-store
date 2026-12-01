@@ -1486,7 +1486,25 @@ export function AdminConversations() {
               .map((item) => (
                 <div key={item.id} className="border-b pb-3 text-sm">
                   <strong>{item.role === 'USER' ? 'Khách hỏi' : 'Trợ lý'}</strong>
-                  <p className="mt-1">{item.content}</p>
+                  <p className="mt-1 whitespace-pre-wrap">{item.content}</p>
+                  {item.answerOrigin && (
+                    <p className="mt-2 text-xs text-slate-600">
+                      {item.answerOrigin === 'MODEL'
+                        ? [item.provider, item.actualModel ?? item.requestedModel, item.upstreamProvider].filter(Boolean).join(' · ')
+                        : ({ RULE: 'Quy tắc quản trị', NO_RESULTS: 'Chưa có kết quả phù hợp',
+                            PRODUCT_NEEDED: 'Cần xác định sản phẩm', UNSUPPORTED_FEATURE: 'Ngoài phạm vi hỗ trợ' })[item.answerOrigin]}
+                      {item.latencyMs !== undefined && ` · ${(item.latencyMs / 1000).toFixed(1)} giây`}
+                    </p>
+                  )}
+                  {!!item.sources?.length && (
+                    <ul className="mt-2 space-y-1 text-xs text-slate-600">
+                      {item.sources.map((source, i) => (
+                        <li key={source.citation ?? `${source.documentId}-${i}`}>
+                          {source.citation && `[${source.citation}] `}{source.title}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <small className="text-slate-500">{formatDate(item.createdAt)}</small>
                 </div>
               ))}
