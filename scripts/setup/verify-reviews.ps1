@@ -1,7 +1,7 @@
 param([string]$BaseUrl = 'http://localhost:8080/api/v1')
 $ErrorActionPreference = 'Stop'
 $composeDir = Join-Path $PSScriptRoot '..\..\infrastructure\docker'
-$composeArgs = @('compose', '-p', 'fashion-codex', '--env-file', '../../.env', '-f', 'compose.yaml')
+$composeArgs = @('compose', '-p', 'fashionhub', '--env-file', '../../.env', '-f', 'compose.yaml')
 $suffix = [guid]::NewGuid().ToString('N')
 $userId = $null
 $otherUserId = $null

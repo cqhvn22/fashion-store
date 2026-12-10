@@ -1,3 +1,5 @@
+name: fashionhub
+
 services:
   postgres:
     image: postgres:17-alpine

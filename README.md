@@ -21,7 +21,7 @@ Trong frontend Docker, đăng ký tài khoản mới tại `/register`, sau đó
 
 ## Dữ liệu thử nghiệm
 
-Sau khi PostgreSQL và Catalog chạy, nạp bộ ATINO từ `ai-service/atino_products.xlsx` bằng `pwsh -File scripts/seed/activate-atino.ps1` (mặc định project Compose `fashion-codex`; có thể truyền `-ProjectName <tên>`). Script nạp 280 sản phẩm, 814 ảnh và 3.234 biến thể vào `fashion_catalog`, kích hoạt 4 danh mục gốc ATINO và cập nhật banner trang chủ. Dữ liệu demo cũ được chuyển sang trạng thái không bán để giữ tham chiếu của đơn hàng và đánh giá trước đó. Chạy lại không tạo bản ghi trùng.
+Sau khi PostgreSQL và Catalog chạy, nạp bộ ATINO từ `ai-service/atino_products.xlsx` bằng `pwsh -File scripts/seed/activate-atino.ps1` (mặc định project Compose `fashionhub`; có thể truyền `-ProjectName <tên>`). Script nạp 280 sản phẩm, 814 ảnh và 3.234 biến thể vào `fashion_catalog`, kích hoạt 4 danh mục gốc ATINO và cập nhật banner trang chủ. Dữ liệu demo cũ được chuyển sang trạng thái không bán để giữ tham chiếu của đơn hàng và đánh giá trước đó. Chạy lại không tạo bản ghi trùng.
 
 Frontend tại `localhost:5173` lấy danh mục, sản phẩm và banner từ PostgreSQL qua Gateway theo `frontend/.env.development`. Có thể kiểm tra `http://localhost:8080/api/v1/products?category=ao-nam`. Trong admin, ảnh sản phẩm và banner được tải lên Catalog service (JPG/PNG/WebP, tối đa 5 MB/ảnh), lưu tại volume Docker `catalog_media`; cơ sở dữ liệu lưu URL và ảnh chính. Banner đang hoạt động tự chuyển trên trang chủ.
 
@@ -49,7 +49,7 @@ Bản mô tả chức năng, kiến trúc và SQL CSDL theo service: [docs/archi
 
 Đặt `RESEND_API_KEY` và `RESEND_FROM` trong `.env`. Địa chỉ gửi phải thuộc tên miền đã xác minh trong Resend, ví dụ `FashionHub <news@ten-mien-cua-ban.vn>`. Đặt `MAIL_PUBLIC_URL` thành địa chỉ HTTPS công khai của FashionHub để liên kết hủy đăng ký hoạt động từ hộp thư. Có thể điều chỉnh `RESEND_REQUESTS_PER_SECOND` theo hạn mức của tài khoản Resend.
 
-Sau khi sửa `.env`, chạy `docker compose -p fashion-codex --env-file .env -f infrastructure/docker/compose.yaml up -d --no-deps --force-recreate auth-service` để container Auth nhận cấu hình mới. Nếu stack đang dùng tên project Compose khác, thay `fashion-codex` bằng tên project đó.
+Sau khi sửa `.env`, chạy `docker compose -p fashionhub --env-file .env -f infrastructure/docker/compose.yaml up -d --no-deps --force-recreate auth-service` để container Auth nhận cấu hình mới. Nếu stack đang dùng tên project Compose khác, thay `fashionhub` bằng tên project đó.
 
 Tại [trang quên mật khẩu](http://localhost:3000/forgot-password), khách hàng nhập mã 6 chữ số có hiệu lực 10 phút rồi đặt mật khẩu mới. Hệ thống cho thử tối đa 5 lần trên mỗi mã và cấp lại mã sau ít nhất 1 phút.
 

@@ -55,5 +55,5 @@ Tiêu chí mở rộng: [Microsoft RAG evaluators](https://learn.microsoft.com/e
 Chạy đánh giá với stack local đang hoạt động và chỉ mục đã đồng bộ.
 
 ```powershell
-docker compose -p fashion-codex --env-file .env -f infrastructure/docker/compose.yaml exec -T ai-service python -m eval.retrieval
+docker compose -p fashionhub --env-file .env -f infrastructure/docker/compose.yaml exec -T ai-service python -m eval.retrieval
 ```

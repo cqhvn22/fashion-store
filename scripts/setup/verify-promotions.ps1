@@ -79,7 +79,7 @@ try {
 } finally {
     if ($productId) {
         $dbUser = if ($settings.POSTGRES_USER) { $settings.POSTGRES_USER } else { 'fashion' }
-        docker compose -p fashion-codex --env-file (Join-Path $root '.env') `
+        docker compose -p fashionhub --env-file (Join-Path $root '.env') `
             -f (Join-Path $root 'infrastructure/docker/compose.yaml') exec -T postgres `
             psql -U $dbUser -d fashion_catalog -v ON_ERROR_STOP=1 `
             -c "DELETE FROM products WHERE id='$productId' AND slug='$slug';" | Out-Null

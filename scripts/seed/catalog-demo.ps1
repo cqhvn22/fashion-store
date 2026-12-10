@@ -1,4 +1,4 @@
-param([string]$ProjectName = 'fashion-codex')
+param([string]$ProjectName = 'fashionhub')
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $composeFile = Join-Path $repoRoot 'infrastructure/docker/compose.yaml'

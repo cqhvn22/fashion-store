@@ -29,7 +29,7 @@ python -m app.ingestion.workbook --input atino_products.xlsx --output atino-clea
 ## Chạy tại máy phát triển
 
 1. Chạy `pwsh -File scripts/setup/start-ollama-rag.ps1` để mở Ollama ở cổng 11435, lưu model embedding ở `D:\Fashion-OllamaModels` và tải model nếu thiếu.
-2. Chạy `docker compose -p fashion-codex --env-file .env -f infrastructure/docker/compose.yaml up -d --build`.
+2. Chạy `docker compose -p fashionhub --env-file .env -f infrastructure/docker/compose.yaml up -d --build`.
 3. Kiểm tra `http://localhost:8000/health` và API trạng thái chỉ mục; hỏi thử “Gợi ý áo nỉ nam dưới 200k” trong chat.
 
 Nguồn model và API: [Gemini Flash latest](https://ai.google.dev/gemini-api/docs/models), [Qwen3 Embedding 0.6B](https://ollama.com/library/qwen3-embedding%3A0.6b), [Ollama API](https://docs.ollama.com/api).

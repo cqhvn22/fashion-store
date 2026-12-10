@@ -7,14 +7,14 @@ $variantId = [guid]::NewGuid().ToString()
 $slug = "rag-check-$($productId.Substring(0, 8))"
 
 function Sql([string]$Db, [string]$Command) {
-    $result = & docker compose --env-file $envFile -f $composeFile -p fashion-codex exec -T postgres `
+    $result = & docker compose --env-file $envFile -f $composeFile -p fashionhub exec -T postgres `
         psql -U fashion -d $Db -v ON_ERROR_STOP=1 -tAc $Command
     if ($LASTEXITCODE -ne 0) { throw "SQL failed in $Db" }
     return ($result | Out-String).Trim()
 }
 
 function Sync-Index {
-    & docker exec fashion-codex-ai-service-1 python -c `
+    & docker compose --env-file $envFile -f $composeFile -p fashionhub exec -T ai-service python -c `
         'from app.services.products import sync_all; sync_all()'
     if ($LASTEXITCODE -ne 0) { throw 'AI sync failed' }
 }

@@ -27,8 +27,8 @@ Model trên là cấu hình đã kiểm tra, có thể thay bằng model OpenRou
 
 ```powershell
 pwsh -File scripts/setup/start-ollama-rag.ps1
-docker compose -p fashion-codex --env-file .env -f infrastructure/docker/compose.yaml up -d --build
-docker compose -p fashion-codex --env-file .env -f infrastructure/docker/compose.yaml ps
+docker compose -p fashionhub --env-file .env -f infrastructure/docker/compose.yaml up -d --build
+docker compose -p fashionhub --env-file .env -f infrastructure/docker/compose.yaml ps
 ```
 
 AI service chạy migration trong `ai-service/migrations`. `product_documents` lưu nội dung, hash, model embedding và vector; `knowledge_documents`/`knowledge_chunks` lưu tài liệu và các đoạn. `sync_all()` cập nhật theo ID/hash và xóa mục không còn trong snapshot nguồn xử lý thành công. Đồng bộ mặc định mỗi 90 giây.
@@ -47,8 +47,8 @@ Admin bấm **Cập nhật tri thức sản phẩm** (`POST /api/v1/admin/ai/rei
 ## 5. Kiểm thử
 
 ```powershell
-docker compose -p fashion-codex --env-file .env -f infrastructure/docker/compose.yaml exec ai-service python -m eval.retrieval
-docker run --rm -v "${PWD}/ai-service/tests:/app/tests:ro" fashion-codex-ai-service python -m unittest discover -s tests -v
+docker compose -p fashionhub --env-file .env -f infrastructure/docker/compose.yaml exec ai-service python -m eval.retrieval
+docker run --rm -v "${PWD}/ai-service/tests:/app/tests:ro" fashionhub-ai-service python -m unittest discover -s tests -v
 ```
 
 Bộ `ai-service/eval/retrieval_cases.json` kiểm tra top 5, câu hỏi tự nhiên có ràng buộc và câu không có kết quả. Trên giao diện, hỏi câu thật và đối chiếu `answerOrigin=MODEL`, `[SP/TL]`, giá và link với Catalog. Thử thiếu dữ liệu, provider lỗi, sửa/ẩn tài liệu và cập nhật sản phẩm. Mở rộng bộ nhãn từ câu hỏi người dùng, đo groundedness, p95 và lỗi theo [Microsoft RAG evaluators](https://learn.microsoft.com/en-us/azure/foundry/concepts/evaluation-evaluators/rag-evaluators).
