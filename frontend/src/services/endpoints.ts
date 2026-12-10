@@ -4,6 +4,7 @@ export const endpoints = {
     register: '/auth/register',
     verifyEmail: '/auth/verify-email',
     resendVerification: '/auth/resend-verification',
+    verificationStatus: '/auth/verification-status',
     logout: '/auth/logout',
     me: '/users/me',
   },

@@ -1,5 +1,6 @@
 package com.fashion.auth;
 
+import com.fashion.common.Sql;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Event;
@@ -8,6 +9,7 @@ import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
+import javax.sql.DataSource;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -27,18 +29,21 @@ class RegistrationMail {
 
     @Inject ResendMail resend;
     @Inject ObjectMapper json;
+    @Inject DataSource database;
     @Inject Event<VerificationCode> mail;
     @ConfigProperty(name = "registration.mailpit.enabled", defaultValue = "false") boolean mailpitEnabled;
 
-    record VerificationCode(String email, String code, UUID deliveryId) {}
+    record VerificationCode(UUID registrationId, UUID deliveryId, String email, String code) {}
 
     void requireConfigured() {
         if (!mailpitEnabled) resend.requireConfigured();
     }
 
-    void sendCode(String email, String code) {
-        mail.fireAsync(new VerificationCode(email, code, UUID.randomUUID())).exceptionally(error -> {
+    void sendCode(UUID registrationId, UUID deliveryId, String email, String code) {
+        VerificationCode message = new VerificationCode(registrationId, deliveryId, email, code);
+        mail.fireAsync(message).exceptionally(error -> {
             LOG.warn("Registration verification mail task failed");
+            recordStatus(message, false);
             return null;
         });
     }
@@ -55,7 +60,7 @@ class RegistrationMail {
                 <p>Nếu bạn không đăng ký tài khoản, hãy bỏ qua email này.</p></div></div>
                 """.formatted(verification.code());
         if (mailpitEnabled) {
-            sendToMailpit(verification.email(), html, plain);
+            recordStatus(verification, sendToMailpit(verification.email(), html, plain));
             return;
         }
         String key = "registration/" + verification.deliveryId();
@@ -65,14 +70,22 @@ class RegistrationMail {
                 Thread.sleep(Duration.ofSeconds(result.retryAfter()));
             } catch (InterruptedException error) {
                 Thread.currentThread().interrupt();
+                recordStatus(verification, false);
                 return;
             }
             result = resend.send(verification.email(), SUBJECT, html, plain, key, Map.of());
         }
         if (!result.accepted()) LOG.warn("Registration verification mail was not accepted by Resend");
+        recordStatus(verification, result.accepted());
     }
 
-    private void sendToMailpit(String recipient, String html, String plain) {
+    private void recordStatus(VerificationCode message, boolean accepted) {
+        Sql.update(database, """
+                UPDATE pending_registrations SET delivery_status=? WHERE id=? AND delivery_id=?
+                """, accepted ? "ACCEPTED" : "FAILED", message.registrationId(), message.deliveryId());
+    }
+
+    private boolean sendToMailpit(String recipient, String html, String plain) {
         try {
             var payload = Map.of("From", Map.of("Email", "no-reply@fashionhub.local", "Name", "FashionHub"),
                     "To", List.of(Map.of("Email", recipient)), "Subject", SUBJECT, "Text", plain, "HTML", html);
@@ -80,11 +93,13 @@ class RegistrationMail {
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
             int status = client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
-            if (status < 200 || status >= 300) LOG.warnf("Mailpit rejected registration mail (HTTP %d)", status);
+            if (status >= 200 && status < 300) return true;
+            LOG.warnf("Mailpit rejected registration mail (HTTP %d)", status);
         } catch (IOException error) {
             LOG.warn("Could not deliver registration mail to Mailpit");
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
         }
+        return false;
     }
 }

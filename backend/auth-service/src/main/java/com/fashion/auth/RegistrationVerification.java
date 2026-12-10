@@ -37,20 +37,22 @@ class RegistrationVerification {
                 409, "EMAIL_EXISTS", "Email đã được sử dụng");
         mail.requireConfigured();
         UUID registrationId = UUID.randomUUID();
+        UUID deliveryId = UUID.randomUUID();
         String code = generateCode();
         int saved = Sql.update(database, """
                 INSERT INTO pending_registrations(id,email,password_hash,full_name,phone,newsletter,code_hash,
-                    code_expires_at,expires_at)
-                VALUES (?,?,?,?,?,?,?,now()+interval '10 minutes',now()+interval '24 hours')
+                    code_expires_at,expires_at,delivery_id,delivery_status)
+                VALUES (?,?,?,?,?,?,?,now()+interval '10 minutes',now()+interval '24 hours',?,'PENDING')
                 ON CONFLICT (email) DO UPDATE SET id=excluded.id, password_hash=excluded.password_hash,
                     full_name=excluded.full_name, phone=excluded.phone, newsletter=excluded.newsletter,
                     code_hash=excluded.code_hash, attempts=0, code_sent_at=now(),
-                    code_expires_at=excluded.code_expires_at, expires_at=excluded.expires_at
+                    code_expires_at=excluded.code_expires_at, expires_at=excluded.expires_at,
+                    delivery_id=excluded.delivery_id, delivery_status=excluded.delivery_status
                 WHERE pending_registrations.code_sent_at<=now()-interval '1 minute'
                 """, registrationId, email, BcryptUtil.bcryptHash(request.password()), request.fullName().trim(),
-                request.phone(), Boolean.TRUE.equals(request.newsletter()), digest(registrationId, code));
+                request.phone(), Boolean.TRUE.equals(request.newsletter()), digest(registrationId, code), deliveryId);
         Api.require(saved == 1, 429, "VERIFICATION_COOLDOWN", COOLDOWN);
-        mail.sendCode(email, code);
+        mail.sendCode(registrationId, deliveryId, email, code);
         return Map.of("registrationId", registrationId, "email", email, "resendAfterSeconds", 60);
     }
 
@@ -58,22 +60,35 @@ class RegistrationVerification {
         Api.require(request != null && request.registrationId() != null, 400,
                 "INVALID_REGISTRATION", "Phiên đăng ký không hợp lệ.");
         UUID id = request.registrationId();
+        UUID deliveryId = UUID.randomUUID();
         mail.requireConfigured();
         String code = generateCode();
         var row = Sql.one(database, """
                 UPDATE pending_registrations SET code_hash=?,attempts=0,code_sent_at=now(),
-                    code_expires_at=now()+interval '10 minutes'
+                    code_expires_at=now()+interval '10 minutes',delivery_id=?,delivery_status='PENDING'
                 WHERE id=? AND expires_at>now() AND code_sent_at<=now()-interval '1 minute'
                 RETURNING email
-                """, digest(id, code), id);
+                """, digest(id, code), deliveryId, id);
         if (row == null) {
             Api.require(Sql.one(database, "SELECT id FROM pending_registrations WHERE id=? AND expires_at>now()", id)
                             != null,
                     400, "REGISTRATION_EXPIRED", "Phiên đăng ký đã hết hạn. Vui lòng đăng ký lại.");
             throw Api.error(429, "VERIFICATION_COOLDOWN", COOLDOWN);
         }
-        mail.sendCode((String) row.get("email"), code);
+        mail.sendCode(id, deliveryId, (String) row.get("email"), code);
         return Map.of("resendAfterSeconds", 60);
+    }
+
+    Map<String, Object> deliveryStatus(AuthResource.ResendVerification request) {
+        Api.require(request != null && request.registrationId() != null, 400,
+                "INVALID_REGISTRATION", "Phiên đăng ký không hợp lệ.");
+        var row = Sql.one(database, """
+                SELECT CASE WHEN delivery_status='PENDING' AND code_sent_at<=now()-interval '1 minute'
+                           THEN 'UNKNOWN' ELSE delivery_status END AS delivery_status
+                FROM pending_registrations WHERE id=? AND expires_at>now()
+                """, request.registrationId());
+        Api.require(row != null, 400, "REGISTRATION_EXPIRED", "Phiên đăng ký đã hết hạn. Vui lòng đăng ký lại.");
+        return row;
     }
 
     Map<String, Object> verify(AuthResource.VerifyEmail request) throws SQLException {

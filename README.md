@@ -29,7 +29,7 @@ Các service Quarkus có health check tại `/q/health`; Gateway chuyển tiếp
 
 `POST /api/v1/orders` yêu cầu header `Idempotency-Key` và `paymentMethod` là `COD` hoặc `PAYOS`. Checkout cho khách chọn COD hoặc chuyển khoản qua PayOS; đơn PayOS hiển thị QR trong popup, tự kiểm tra trạng thái mỗi 5 giây khi popup mở và chỉ được xác nhận qua webhook đã kiểm tra chữ ký. Điền `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` trong `.env` và đăng ký webhook HTTPS công khai ở PayOS; xem [hướng dẫn PayOS](docs/deployment/payos.md). AI RAG dùng Qwen3 Embedding 0.6B qua Ollama; model trả lời phụ thuộc `AI_PROVIDER`/`AI_CHAT_MODEL` trong `.env` (hiện là OpenRouter/Nemotron). Xem [các bước xây dựng RAG](docs/architecture/ai-rag-build-guide.md) và [bản đánh giá](docs/architecture/ai-rag-audit.md).
 
-Notification ghi thông báo `IN_APP` cho khách khi trạng thái đơn thay đổi và cho admin khi có đơn mới. Chuông thông báo trên frontend kiểm tra cập nhật định kỳ 10 giây; mỗi người chỉ đọc và đánh dấu thông báo của mình. Email/SMS và quy trình hoàn tiền PayOS chưa triển khai. Không dùng file `.env` thật trong Git.
+Notification ghi thông báo `IN_APP` cho khách khi trạng thái đơn thay đổi và cho admin khi có đơn mới. Chuông thông báo kiểm tra định kỳ 10 giây. Mỗi người chỉ đọc và đánh dấu thông báo của mình. Giữ file `.env` chứa khóa thật ở máy triển khai.
 
 Biểu đồ use case tổng quát và phạm vi từng actor: [docs/uml/use-case-overview.md](docs/uml/use-case-overview.md).
 
@@ -47,9 +47,11 @@ Bản mô tả chức năng, kiến trúc và SQL CSDL theo service: [docs/archi
 
 ### Gửi email qua Resend
 
-Đặt `RESEND_API_KEY` và `RESEND_FROM` trong `.env`. Địa chỉ gửi phải thuộc tên miền đã xác minh trong Resend, ví dụ `FashionHub <news@ten-mien-cua-ban.vn>`. Đặt `MAIL_PUBLIC_URL` thành địa chỉ HTTPS công khai của FashionHub để liên kết hủy đăng ký hoạt động từ hộp thư. Có thể điều chỉnh `RESEND_REQUESTS_PER_SECOND` theo hạn mức của tài khoản Resend.
+Đặt `RESEND_API_KEY` và `RESEND_FROM` trong `.env`. Địa chỉ gửi phải thuộc tên miền đã xác minh trong Resend, ví dụ `RESEND_FROM="FashionHub <no-reply@ten-mien-cua-ban.vn>"`. Đặt `MAIL_PUBLIC_URL` thành địa chỉ HTTPS công khai của FashionHub để liên kết hủy đăng ký hoạt động từ hộp thư. Có thể điều chỉnh `RESEND_REQUESTS_PER_SECOND` theo hạn mức của tài khoản Resend.
 
 Sau khi sửa `.env`, chạy `docker compose -p fashionhub --env-file .env -f infrastructure/docker/compose.yaml up -d --no-deps --force-recreate auth-service` để container Auth nhận cấu hình mới. Nếu stack đang dùng tên project Compose khác, thay `fashionhub` bằng tên project đó.
+
+Tại [trang đăng ký](http://localhost:3000/register), khách nhập mã xác minh 6 chữ số gửi qua email trước khi tài khoản được tạo. Nếu chỉ thử trên máy local, bật `REGISTRATION_MAILPIT_ENABLED=true`, chạy service `mailpit` và mở [hộp thư Mailpit](http://localhost:8025) để lấy mã đăng ký.
 
 Tại [trang quên mật khẩu](http://localhost:3000/forgot-password), khách hàng nhập mã 6 chữ số có hiệu lực 10 phút rồi đặt mật khẩu mới. Hệ thống cho thử tối đa 5 lần trên mỗi mã và cấp lại mã sau ít nhất 1 phút.
 

@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Eye, EyeOff, Gift, Sparkles, Truck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -324,14 +325,27 @@ export function VerifyEmailPage() {
   const { state } = useLocation();
   const navigate = useNavigate();
   const pending = state as (PendingRegistration & { resendAt: number }) | null;
+  const queryClient = useQueryClient();
+  const deliveryKey = ['registration-email', pending?.registrationId];
   const [code, setCode] = useState('');
   const [resendAt, setResendAt] = useState(pending?.resendAt ?? 0);
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState<'verify' | 'resend' | null>(null);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
   const remaining = Math.max(0, Math.ceil((resendAt - now) / 1000));
   const countingDown = remaining > 0;
+  const { data: delivery, isError: deliveryUnavailable } = useQuery({
+    queryKey: deliveryKey,
+    queryFn: async () => {
+      const { data } = await httpClient.post<{ data: {
+        deliveryStatus: 'UNKNOWN' | 'PENDING' | 'ACCEPTED' | 'FAILED';
+      } }>(endpoints.auth.verificationStatus, { registrationId: pending?.registrationId });
+      return data.data.deliveryStatus;
+    },
+    enabled: Boolean(pending?.registrationId),
+    refetchInterval: (query) => query.state.data === 'PENDING' ? 2000 : false,
+    retry: false,
+  });
 
   useEffect(() => {
     if (!countingDown) return;
@@ -346,7 +360,6 @@ export function VerifyEmailPage() {
     if (!pending || busy || !/^\d{6}$/.test(code)) return;
     setBusy('verify');
     setError('');
-    setMessage('');
     try {
       const { data } = await httpClient.post<{ data: { email: string } }>(
         endpoints.auth.verifyEmail, { registrationId: pending.registrationId, code },
@@ -366,7 +379,6 @@ export function VerifyEmailPage() {
     if (!pending || busy || remaining > 0) return;
     setBusy('resend');
     setError('');
-    setMessage('');
     try {
       const { data } = await httpClient.post<{ data: { resendAfterSeconds: number } }>(
         endpoints.auth.resendVerification, { registrationId: pending.registrationId },
@@ -375,9 +387,10 @@ export function VerifyEmailPage() {
       const nextResendAt = sentAt + data.data.resendAfterSeconds * 1000;
       setNow(sentAt);
       setResendAt(nextResendAt);
+      queryClient.setQueryData(deliveryKey, 'PENDING');
+      void queryClient.invalidateQueries({ queryKey: deliveryKey });
       navigate('/verify-email', { replace: true, state: { ...pending, resendAt: nextResendAt } });
       setCode('');
-      setMessage('Đã yêu cầu gửi mã mới. Hãy kiểm tra hộp thư của bạn.');
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Không thể gửi lại mã.');
     } finally {
@@ -393,6 +406,17 @@ export function VerifyEmailPage() {
           Nhập mã 6 chữ số gửi đến <strong className="break-all">{pending.email}</strong> để hoàn tất đăng ký.
           Mã có hiệu lực trong 10 phút.
         </p>
+        {delivery === 'FAILED' ? (
+          <p role="alert" className="mb-4 rounded bg-red-50 p-3 text-sm text-red-800">
+            Không gửi được mã xác minh. Bạn có thể bấm Gửi lại mã sau khi hết thời gian chờ.
+          </p>
+        ) : (
+          <p role="status" className="mb-4 text-sm text-slate-600">
+            {deliveryUnavailable || delivery === 'UNKNOWN' ? 'Chưa xác định được trạng thái gửi mã.'
+              : delivery === 'ACCEPTED' ? 'Dịch vụ email đã nhận yêu cầu. Hãy kiểm tra hộp thư và mục thư rác.'
+                : 'Đang gửi mã xác minh…'}
+          </p>
+        )}
         <form onSubmit={verify} className="space-y-4">
           <label className="form-label">
             Mã xác minh
@@ -401,7 +425,6 @@ export function VerifyEmailPage() {
               required pattern="[0-9]{6}" />
           </label>
           {error && <p role="alert" className="field-error">{error}</p>}
-          {message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
           <button className="btn-primary w-full" disabled={busy !== null || code.length !== 6}>
             {busy === 'verify' ? 'Đang xác minh…' : 'Xác minh email'}
           </button>

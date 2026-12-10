@@ -61,6 +61,11 @@ public class AuthResource {
         return Api.ok(registrationVerification.resend(request));
     }
 
+    @POST @Path("/verification-status")
+    public Map<String, Object> verificationStatus(ResendVerification request) {
+        return Api.ok(registrationVerification.deliveryStatus(request));
+    }
+
     @POST @Path("/login")
     public Map<String, Object> login(Login request) {
         Api.require(request != null && InputRules.email(request.email()) && request.password() != null,
