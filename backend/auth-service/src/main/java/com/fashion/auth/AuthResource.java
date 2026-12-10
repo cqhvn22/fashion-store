@@ -28,6 +28,7 @@ import org.eclipse.microprofile.jwt.JsonWebToken;
 public class AuthResource {
     @Inject DataSource database;
     @Inject JsonWebToken jwt;
+    @Inject RegistrationVerification registrationVerification;
     @ConfigProperty(name = "auth.jwt.secret") String secret;
     @ConfigProperty(name = "auth.jwt.ttl-seconds") long ttlSeconds;
     private final SecureRandom random = new SecureRandom();
@@ -44,22 +45,20 @@ public class AuthResource {
                 400, "INVALID_INPUT", "Email, tên hoặc mật khẩu không hợp lệ");
         InputRules.password(request.password());
         String email = request.email().trim().toLowerCase(Locale.ROOT);
-        Api.require(Sql.one(database, "SELECT id FROM users WHERE lower(email)=?", email) == null,
-                409, "EMAIL_EXISTS", "Email đã được sử dụng");
-        UUID id = UUID.randomUUID();
-        String hashedPassword = BcryptUtil.bcryptHash(request.password());
-        try (Connection connection = database.getConnection()) {
-            connection.setAutoCommit(false);
-            int created = Sql.update(connection, "INSERT INTO users(id,email,password_hash,full_name,phone) "
-                    + "VALUES (?,?,?,?,?) ON CONFLICT (lower(email)) DO NOTHING",
-                    id, email, hashedPassword, request.fullName().trim(), request.phone());
-            Api.require(created == 1, 409, "EMAIL_EXISTS", "Email đã được sử dụng");
-            if (Boolean.TRUE.equals(request.newsletter())) {
-                Sql.update(connection, NewsletterResource.SUBSCRIBE, email, UUID.randomUUID());
-            }
-            connection.commit();
-        }
-        return Api.ok(user(id));
+        return Api.ok(registrationVerification.start(email, request));
+    }
+
+    public record VerifyEmail(UUID registrationId, String code) {}
+    public record ResendVerification(UUID registrationId) {}
+
+    @POST @Path("/verify-email")
+    public Map<String, Object> verifyEmail(VerifyEmail request) throws java.sql.SQLException {
+        return Api.ok(registrationVerification.verify(request));
+    }
+
+    @POST @Path("/resend-verification")
+    public Map<String, Object> resendVerification(ResendVerification request) throws java.sql.SQLException {
+        return Api.ok(registrationVerification.resend(request));
     }
 
     @POST @Path("/login")
@@ -125,10 +124,6 @@ public class AuthResource {
                     hash(request.refreshToken()), UUID.fromString(jwt.getSubject()));
         }
         return Api.ok(Map.of());
-    }
-
-    private Map<String, Object> user(UUID id) {
-        return Sql.one(database, "SELECT id,email,full_name,phone,avatar_url,role,status,created_at FROM users WHERE id=?", id);
     }
 
     private String accessToken(UUID id, Map<String, Object> account) {

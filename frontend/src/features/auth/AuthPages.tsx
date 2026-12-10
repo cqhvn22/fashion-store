@@ -1,11 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Check, Eye, EyeOff, Gift, Sparkles, Truck } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
-import { useAuthStore } from '../../stores/authStore';
+import { useAuthStore, type PendingRegistration } from '../../stores/authStore';
 import { httpClient, hasAccessToken, useDbAuth } from '../../services/httpClient';
+import { endpoints } from '../../services/endpoints';
 import { PageHeading } from '../../components/common';
 
 const loginSchema = z.object({
@@ -48,7 +49,10 @@ export function LoginPage() {
     getValues,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<z.infer<typeof loginSchema>>({ resolver: zodResolver(loginSchema) });
+  } = useForm<z.infer<typeof loginSchema>>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { email: typeof location.state?.email === 'string' ? location.state.email : '', password: '' },
+  });
 
   if (user && (!useDbAuth || hasAccessToken()))
     return <Navigate to="/account/profile" replace />;
@@ -240,8 +244,15 @@ export function RegisterPage() {
               void _confirm;
               setServerError('');
               try {
-                await registerUser(values);
-                navigate('/account/profile');
+                const pending = await registerUser(values);
+                if (pending) {
+                  navigate('/verify-email', {
+                    replace: true,
+                    state: { ...pending, resendAt: Date.now() + pending.resendAfterSeconds * 1000 },
+                  });
+                } else {
+                  navigate('/account/profile');
+                }
               } catch (error) {
                 setServerError(error instanceof Error ? error.message : 'Không thể tạo tài khoản.');
               }
@@ -280,7 +291,7 @@ export function RegisterPage() {
             </p>
 
             <button disabled={isSubmitting} className="btn-primary w-full py-4 text-sm mt-3">
-              {isSubmitting ? 'ĐANG TẠO TÀI KHOẢN...' : 'HOÀN TẤT ĐĂNG KÝ'}
+              {isSubmitting ? 'ĐANG XỬ LÝ...' : useDbAuth ? 'GỬI MÃ XÁC MINH' : 'HOÀN TẤT ĐĂNG KÝ'}
             </button>
           </form>
         </div>
@@ -303,6 +314,104 @@ export function RegisterPage() {
             <p>Hotline: 1900 1234 (8:00 - 21:00 hàng ngày)</p>
             <p>Email: support@fashionhub.vn</p>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function VerifyEmailPage() {
+  const { state } = useLocation();
+  const navigate = useNavigate();
+  const pending = state as (PendingRegistration & { resendAt: number }) | null;
+  const [code, setCode] = useState('');
+  const [resendAt, setResendAt] = useState(pending?.resendAt ?? 0);
+  const [now, setNow] = useState(Date.now);
+  const [busy, setBusy] = useState<'verify' | 'resend' | null>(null);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const remaining = Math.max(0, Math.ceil((resendAt - now) / 1000));
+  const countingDown = remaining > 0;
+
+  useEffect(() => {
+    if (!countingDown) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [countingDown]);
+
+  if (!pending?.registrationId) return <Navigate to="/register" replace />;
+
+  async function verify(event: React.FormEvent) {
+    event.preventDefault();
+    if (!pending || busy || !/^\d{6}$/.test(code)) return;
+    setBusy('verify');
+    setError('');
+    setMessage('');
+    try {
+      const { data } = await httpClient.post<{ data: { email: string } }>(
+        endpoints.auth.verifyEmail, { registrationId: pending.registrationId, code },
+      );
+      navigate('/login', {
+        replace: true,
+        state: { email: data.data.email, message: 'Email đã được xác minh. Bạn có thể đăng nhập ngay.' },
+      });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Không thể xác minh email.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function resend() {
+    if (!pending || busy || remaining > 0) return;
+    setBusy('resend');
+    setError('');
+    setMessage('');
+    try {
+      const { data } = await httpClient.post<{ data: { resendAfterSeconds: number } }>(
+        endpoints.auth.resendVerification, { registrationId: pending.registrationId },
+      );
+      const sentAt = Date.now();
+      const nextResendAt = sentAt + data.data.resendAfterSeconds * 1000;
+      setNow(sentAt);
+      setResendAt(nextResendAt);
+      navigate('/verify-email', { replace: true, state: { ...pending, resendAt: nextResendAt } });
+      setCode('');
+      setMessage('Đã yêu cầu gửi mã mới. Hãy kiểm tra hộp thư của bạn.');
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Không thể gửi lại mã.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="container-shell max-w-lg py-12">
+      <div className="panel">
+        <PageHeading title="Xác minh email" />
+        <p className="mb-5 text-sm text-slate-600">
+          Nhập mã 6 chữ số gửi đến <strong className="break-all">{pending.email}</strong> để hoàn tất đăng ký.
+          Mã có hiệu lực trong 10 phút.
+        </p>
+        <form onSubmit={verify} className="space-y-4">
+          <label className="form-label">
+            Mã xác minh
+            <input className="field mt-1.5 tracking-widest" autoComplete="one-time-code" inputMode="numeric"
+              value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              required pattern="[0-9]{6}" />
+          </label>
+          {error && <p role="alert" className="field-error">{error}</p>}
+          {message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
+          <button className="btn-primary w-full" disabled={busy !== null || code.length !== 6}>
+            {busy === 'verify' ? 'Đang xác minh…' : 'Xác minh email'}
+          </button>
+        </form>
+        <div className="mt-5 flex flex-wrap justify-between gap-3 text-sm">
+          <Link to="/register" replace className="underline">Đăng ký bằng email khác</Link>
+          <button type="button" onClick={() => void resend()} disabled={busy !== null || remaining > 0}
+            className="text-brand underline disabled:text-slate-500">
+            {busy === 'resend' ? 'Đang gửi…' : remaining > 0 ? `Gửi lại mã sau ${remaining}s` : 'Gửi lại mã'}
+          </button>
         </div>
       </div>
     </div>

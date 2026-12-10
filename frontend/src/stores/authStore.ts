@@ -5,6 +5,11 @@ import type { User } from '../types/models';
 import { endpoints } from '../services/endpoints';
 import { clearTokens, currentAccessToken, hasAccessToken, httpClient, refreshAccessToken, savedRefreshToken, saveTokens, useDbAuth } from '../services/httpClient';
 import { readLocal, writeLocal } from '../services/storage';
+export interface PendingRegistration {
+  registrationId: string;
+  email: string;
+  resendAfterSeconds: number;
+}
 interface AuthState {
   user: User | null;
   ready: boolean;
@@ -16,7 +21,7 @@ interface AuthState {
     phone: string;
     password: string;
     newsletter?: boolean;
-  }) => Promise<void>;
+  }) => Promise<PendingRegistration | void>;
   update: (input: Partial<User>) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => void;
@@ -105,13 +110,8 @@ export const useAuthStore = create<AuthState>()(
           set({ user });
           return;
         }
-        await httpClient.post(endpoints.auth.register, input);
-        const { data } = await httpClient.post<{ data: { user: User; accessToken: string; refreshToken: string } }>(
-          endpoints.auth.login,
-          { email: input.email, password: input.password },
-        );
-        saveTokens(data.data.accessToken, data.data.refreshToken);
-        set({ user: data.data.user });
+        const { data } = await httpClient.post<{ data: PendingRegistration }>(endpoints.auth.register, input);
+        return data.data;
       },
       update: async (input) => {
         const user = get().user;

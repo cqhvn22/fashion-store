@@ -611,12 +611,13 @@ export function Header() {
           <div ref={userMenuRef} className="relative">
             <button
               type="button"
-              aria-label="Tài khoản"
-              onClick={() => setShowUserMenu(!showUserMenu)}
-              className={`header-icon-button gap-1 ${isTransparent ? 'text-white hover:bg-white/15' : 'text-ink'}`}
+              aria-label={user ? 'Tài khoản' : 'Hội viên'}
+              aria-expanded={showUserMenu}
+              onClick={() => setShowUserMenu((open) => !open)}
+              className={`header-icon-button gap-1.5 2xl:w-auto 2xl:px-2.5 ${isTransparent ? 'text-white hover:bg-white/15' : 'text-ink'}`}
             >
-              <UserRound size={20} strokeWidth={1.8} />
-              <span className={`hidden 2xl:inline text-xs font-bold uppercase tracking-wider ${isTransparent ? 'text-white' : 'text-ink'}`}>
+              <UserRound size={20} strokeWidth={1.8} className="shrink-0" aria-hidden="true" />
+              <span className="hidden 2xl:inline max-w-24 truncate whitespace-nowrap text-xs font-bold uppercase tracking-wider">
                 {user ? user.fullName.split(' ').at(-1) : 'Hội viên'}
               </span>
             </button>
