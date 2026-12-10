@@ -17,7 +17,6 @@ import {
   Mail,
   Menu,
   Package,
-  Search,
   ShoppingBag,
   Sparkles,
   Star,
@@ -36,6 +35,7 @@ import { ChatWidget } from '../features/chat/ChatWidget';
 import type { Category } from '../types/models';
 import { NotificationBell } from './NotificationBell';
 import { NotificationToast } from './NotificationToast';
+import { ProductSearchBox } from './ProductSearchBox';
 import { getThumbnailUrl, showOriginalOrPlaceholder } from '../utils/images';
 import { PUBLIC_METADATA_GC_MS, PUBLIC_METADATA_STALE_MS } from '../services/cachePolicy';
 
@@ -68,15 +68,12 @@ function saveStoredCategoryThumbnails(data: Record<string, CachedCategoryThumbna
 }
 
 export function Header() {
-  const [term, setTerm] = useState('');
   const [open, setOpen] = useState(false);
-  const [showSearchSuggestions, setShowSearchSuggestions] = useState(false);
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
   const [openedCategories, setOpenedCategories] = useState<Set<string>>(() => new Set());
   const [showUserMenu, setShowUserMenu] = useState(false);
 
-  const searchContainerRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -214,19 +211,12 @@ export function Header() {
     setOpen(false);
     setExpandedCategory(null);
     setHoveredCategory(null);
-    setShowSearchSuggestions(false);
     setShowUserMenu(false);
   }, [location.pathname, location.search]);
 
   // Click outside to close menus
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
-      if (
-        searchContainerRef.current &&
-        !searchContainerRef.current.contains(e.target as Node)
-      ) {
-        setShowSearchSuggestions(false);
-      }
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
         setShowUserMenu(false);
       }
@@ -258,91 +248,8 @@ export function Header() {
     setOpen(false);
     setExpandedCategory(null);
     setHoveredCategory(null);
-    setShowSearchSuggestions(false);
     setShowUserMenu(false);
   };
-
-  const popularKeywords = [
-    'Áo polo',
-    'Áo thun basic',
-    'Quần Smart Pants',
-    'Áo khoác chống UV',
-    'AIRism',
-    'Linen',
-    'Đầm maxi',
-  ];
-
-  const handleSearchSubmit = (searchTerm: string) => {
-    const q = searchTerm.trim();
-    if (!q) return;
-    navigate(`/search?q=${encodeURIComponent(q)}`);
-    closeMenus();
-  };
-
-  const searchForm = (mobile = false) => (
-    <div
-      ref={!mobile ? searchContainerRef : undefined}
-      className={`relative ${
-        mobile
-          ? 'flex lg:hidden w-full my-2'
-          : 'hidden sm:flex flex-1 min-w-[190px] max-w-[220px] md:max-w-[260px] lg:max-w-[300px] xl:max-w-[340px] ml-auto mr-1 sm:mr-3'
-      }`}
-    >
-      <form
-        className={`search-box w-full ${
-          isTransparent
-            ? 'bg-white/95 backdrop-blur-sm border-white/60 text-ink shadow-sm focus-within:bg-white focus-within:ring-2 focus-within:ring-white/80'
-            : 'border-[#ccc] bg-[#f8f8f8] focus-within:border-ink focus-within:bg-white'
-        }`}
-        role="search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          handleSearchSubmit(term);
-        }}
-      >
-        <input
-          aria-label="Tìm kiếm sản phẩm"
-          value={term}
-          onChange={(event) => setTerm(event.target.value)}
-          onFocus={() => setShowSearchSuggestions(true)}
-          placeholder="Bạn đang tìm sản phẩm gì?"
-          className="min-w-0 flex-1 outline-none bg-transparent text-xs sm:text-sm placeholder:text-[#666] text-ink"
-        />
-        <button
-          type="submit"
-          className="search-submit"
-          aria-label="Tìm kiếm"
-          title="Tìm kiếm"
-        >
-          <Search size={17} strokeWidth={2} />
-        </button>
-      </form>
-
-      {/* Search Suggestions Dropdown */}
-      {showSearchSuggestions && !mobile && (
-        <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-[#ccc] shadow-xl p-4 z-50 animate-fade-in text-ink">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-[#767676] mb-2">
-            Từ khóa phổ biến
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {popularKeywords.map((kw) => (
-              <button
-                key={kw}
-                type="button"
-                onClick={() => {
-                  setTerm(kw);
-                  handleSearchSubmit(kw);
-                }}
-                className="text-xs bg-[#f4f4f4] hover:bg-ink hover:text-white px-2.5 py-1 text-ink transition-colors"
-              >
-                {kw}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
 
   return (
     <header
@@ -415,7 +322,7 @@ export function Header() {
             } lg:flex lg:static lg:bg-transparent lg:border-none lg:shadow-none lg:p-0 lg:flex-row lg:items-center lg:gap-0.5 xl:gap-1.5`}
           >
             {/* Mobile Search Box */}
-            {open && searchForm(true)}
+            {open && <ProductSearchBox mobile transparent={false} onNavigate={closeMenus} />}
 
             {/* Department Categories with Mega-Menu (Uniqlo Style) */}
             {rootNavItems.map((item) => {
@@ -667,7 +574,7 @@ export function Header() {
         </div>
 
         {/* Center/Right: Desktop Pill Search Box */}
-        {searchForm(false)}
+        <ProductSearchBox mobile={false} transparent={isTransparent} onNavigate={closeMenus} />
 
         {/* Right: Header Action Icons */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">

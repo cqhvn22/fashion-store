@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
-import { CheckoutPage } from '../features/checkout/CheckoutPages';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { CartPage, CheckoutPage, SuccessPage } from '../features/checkout/CheckoutPages';
 import { addressService } from '../services/addresses';
+import { orderService } from '../services/orders';
 import { useAuthStore } from '../stores/authStore';
 import { useCartStore } from '../stores/cartStore';
 import type { Address } from '../types/models';
@@ -136,6 +137,49 @@ describe('Chức năng địa chỉ đã lưu trong thanh toán', () => {
 });
 
 describe('Chỉnh sản phẩm trong phần thanh toán', () => {
+  it('trừ số lượng đã đặt và quay lại giỏ hàng từ trang ghi nhận đơn', async () => {
+    const [shirt] = useCartStore.getState().items;
+    const socks = { ...shirt, id: 'cart-item-2', variantId: 'var-02', productName: 'Tất nam' };
+    const hat = { ...shirt, id: 'cart-item-3', variantId: 'var-03', productName: 'Mũ', selected: false };
+    const jacket = { ...shirt, id: 'cart-item-4', variantId: 'var-04', productName: 'Áo khoác' };
+    useCartStore.setState({ items: [{ ...shirt, quantity: 2 }, socks, hat, jacket] });
+    await addressService.save(mockUser.id, {
+      recipientName: mockUser.fullName,
+      phone: mockUser.phone,
+      province: 'Thành phố Hà Nội',
+      ward: 'Phường Hoàn Kiếm',
+      detail: '123 Phố Cổ',
+      isDefault: true,
+    });
+    function BackButton() {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate(-1)}>Quay lại</button>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/cart', '/checkout']} initialIndex={1}>
+        <QueryClientProvider client={new QueryClient()}>
+          <BackButton />
+          <Routes>
+            <Route path="/cart" element={<CartPage />} />
+            <Route path="/checkout" element={<CheckoutPage />} />
+            <Route path="/checkout/success/:orderId" element={<SuccessPage />} />
+          </Routes>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByLabelText(/Địa chỉ chi tiết/i)).toHaveValue('123 Phố Cổ'));
+    fireEvent.click(screen.getByRole('button', { name: /Giảm số lượng Áo thun/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Xóa Tất nam/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đặt hàng' }));
+    expect(await screen.findByRole('heading', { name: 'Đã ghi nhận đơn hàng!' })).toBeInTheDocument();
+    expect(useCartStore.getState().items).toEqual([shirt, socks, hat]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
+    expect(screen.getByRole('heading', { name: 'Giỏ hàng' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Xác nhận đặt hàng' })).not.toBeInTheDocument();
+    expect(await orderService.list(mockUser.id)).toHaveLength(1);
+  });
+
   it('tính lại đơn khi sửa hoặc xóa sản phẩm và giữ nguyên giỏ hàng', () => {
     const [shirt] = useCartStore.getState().items;
     const originalCart = [

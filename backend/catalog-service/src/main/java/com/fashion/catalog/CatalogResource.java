@@ -223,6 +223,26 @@ public class CatalogResource {
         return search(false, category, query, minPrice, maxPrice, size, color, sort, page, limit);
     }
 
+    @GET @Path("/products/suggestions")
+    public Map<String, Object> productSuggestions(@QueryParam("q") String query) {
+        if (query == null || query.trim().length() < 2) return Api.ok(List.of());
+        validateSearchQuery(query);
+        return Api.ok(Sql.list(database, """
+                SELECT matched.id, matched.slug, matched.name,
+                       (SELECT url FROM product_images i WHERE i.product_id=matched.id
+                        ORDER BY i.is_primary DESC, i.sort_order, i.id LIMIT 1) AS image_url,
+                       (SELECT min(cp.effective_price) FROM product_variants v
+                        JOIN current_variant_prices cp ON cp.variant_id=v.id
+                        WHERE v.product_id=matched.id AND v.is_active) AS min_price
+                FROM (
+                    SELECT p.id, p.slug, p.name, p.created_at, relevance.score
+                    FROM products p JOIN categories c ON c.id=p.category_id
+                """ + ProductSearch.MATCHES
+                + " WHERE p.status='ACTIVE' AND p.category_id IN (" + VISIBLE_CATEGORY_IDS + ")"
+                + " AND relevance.score>0 ORDER BY " + ProductSearch.ORDER + " LIMIT 5) matched"
+                + " ORDER BY matched.score DESC, matched.created_at DESC, matched.id", query));
+    }
+
     @GET @Path("/products/home-selection")
     public Map<String, Object> homeSelection(@QueryParam("section") String section,
             @QueryParam("seed") long seed, @QueryParam("showcaseId") UUID showcaseId) {
@@ -399,15 +419,18 @@ public class CatalogResource {
         StringBuilder where = new StringBuilder(admin ? " WHERE 1=1" : " WHERE p.status='ACTIVE'");
         if (!admin) where.append(" AND p.category_id IN (").append(VISIBLE_CATEGORY_IDS).append(")");
         List<Object> args = new ArrayList<>();
+        boolean hasText = query != null && !query.isBlank();
+        if (hasText) {
+            validateSearchQuery(query);
+            args.add(query);
+            where.append(" AND relevance.score>0");
+        }
         if (category != null && !category.isBlank()) {
             where.append(" AND p.category_id IN (WITH RECURSIVE descendants AS ("
                     + "SELECT id FROM categories WHERE slug=? UNION "
                     + "SELECT child.id FROM categories child JOIN descendants d ON child.parent_id=d.id) "
                     + "SELECT id FROM descendants)");
             args.add(category);
-        }
-        if (query != null && !query.isBlank()) {
-            where.append(" AND lower(p.name) LIKE ?"); args.add("%" + query.toLowerCase() + "%");
         }
         if (minPrice != null) {
             where.append(" AND (SELECT min(cp.effective_price) FROM product_variants v JOIN current_variant_prices cp ON cp.variant_id=v.id WHERE v.product_id=p.id AND v.is_active)>=?");
@@ -425,23 +448,28 @@ public class CatalogResource {
             where.append(" AND EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND lower(v.color)=lower(?) AND v.is_active AND v.stock_quantity>v.reserved_quantity)");
             args.add(color);
         }
-        String base = " FROM products p JOIN categories c ON c.id=p.category_id" + where;
+        String base = " FROM products p JOIN categories c ON c.id=p.category_id"
+                + (hasText ? ProductSearch.MATCHES : "") + where;
         long total = ((Number) Sql.one(database, "SELECT count(*) AS total" + base,
                 args.toArray()).get("total")).longValue();
         String order = switch (sort == null ? "" : sort) {
-            case "name_asc" -> "p.name ASC";
-            case "newest" -> "p.created_at DESC";
+            case "name_asc" -> "p.name ASC,p.id";
+            case "newest" -> "p.created_at DESC,p.id";
             case "bestselling" -> SOLD_QUANTITY + " DESC,p.created_at DESC,p.id";
-            case "price_asc" -> "(SELECT min(cp.effective_price) FROM product_variants v JOIN current_variant_prices cp ON cp.variant_id=v.id WHERE v.product_id=p.id AND v.is_active) ASC NULLS LAST";
-            case "price_desc" -> "(SELECT min(cp.effective_price) FROM product_variants v JOIN current_variant_prices cp ON cp.variant_id=v.id WHERE v.product_id=p.id AND v.is_active) DESC NULLS LAST";
-            default -> "p.created_at DESC";
+            case "price_asc" -> "(SELECT min(cp.effective_price) FROM product_variants v JOIN current_variant_prices cp ON cp.variant_id=v.id WHERE v.product_id=p.id AND v.is_active) ASC NULLS LAST,p.id";
+            case "price_desc" -> "(SELECT min(cp.effective_price) FROM product_variants v JOIN current_variant_prices cp ON cp.variant_id=v.id WHERE v.product_id=p.id AND v.is_active) DESC NULLS LAST,p.id";
+            default -> hasText ? ProductSearch.ORDER : "p.created_at DESC,p.id";
         };
         List<Object> paged = new ArrayList<>(args);
-        paged.add(limit); paged.add((page - 1) * limit);
+        paged.add(limit); paged.add((long) (page - 1) * limit);
         List<Map<String, Object>> ids = Sql.list(database,
                 "SELECT p.id" + base + " ORDER BY " + order + " LIMIT ? OFFSET ?", paged.toArray());
         return Api.page(ids.stream().map(row -> product((UUID) row.get("id"), admin)).toList(),
                 page, limit, total);
+    }
+
+    private static void validateSearchQuery(String query) {
+        Api.require(query.length() <= 120, 400, "INVALID_QUERY", "Từ khóa tìm kiếm tối đa 120 ký tự");
     }
 
     private Map<String, Object> product(UUID id, boolean admin) {

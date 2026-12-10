@@ -1039,7 +1039,7 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
             value={query.sort ?? ''}
             onChange={(event) => update('sort', event.target.value)}
           >
-            <option value="">Đặc sắc</option>
+            <option value="">{query.q?.trim() ? 'Phù hợp nhất' : 'Đặc sắc'}</option>
             <option value="newest">Hàng mới về</option>
             <option value="bestselling">Bán chạy nhất</option>
             <option value="price_asc">Giá: Thấp đến Cao</option>

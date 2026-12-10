@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { EmptyState, ErrorState, PageHeading } from '../../components/common';
 import { categoryService, productService } from '../../services/catalog';
+import { useDbCatalog } from '../../services/httpClient';
 import {
   isProductEligible,
   promotionService,
@@ -35,7 +36,7 @@ function localDateTime(value: string) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-function emptyPromotion(defaultProductIds: string[] = []): PromotionInput {
+function emptyPromotion(): PromotionInput {
   const now = Date.now();
   return {
     name: '',
@@ -46,7 +47,7 @@ function emptyPromotion(defaultProductIds: string[] = []): PromotionInput {
     isEnabled: true,
     targetType: 'CATEGORY',
     categoryIds: [],
-    productIds: defaultProductIds,
+    productIds: [],
     excludedProductIds: [],
   };
 }
@@ -98,7 +99,7 @@ export function AdminPromotions() {
 
   const [editing, setEditing] = useState<ProductPromotion | 'new' | null>(null);
   const [viewingProductsPromo, setViewingProductsPromo] = useState<ProductPromotion | null>(null);
-  const [form, setForm] = useState<PromotionInput>(emptyPromotion([]));
+  const [form, setForm] = useState<PromotionInput>(emptyPromotion);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -112,34 +113,32 @@ export function AdminPromotions() {
   const [productCatFilter, setProductCatFilter] = useState('');
   const [excludeSearch, setExcludeSearch] = useState('');
 
-  useEffect(() => {
-    if (editing === 'new') {
-      const defaultCatId = categories[0]?.id ? [categories[0].id] : [];
+  const openEditor = (promotion: ProductPromotion | 'new') => {
+    if (promotion === 'new') {
+      setForm(emptyPromotion());
+    } else {
+      const targetType = promotion.targetType ?? (promotion.productId ? 'PRODUCT' : 'ALL');
       setForm({
-        ...emptyPromotion([]),
-        categoryIds: defaultCatId,
-        excludedProductIds: [],
-      });
-    } else if (editing) {
-      setForm({
-        name: editing.name,
-        discountType: editing.discountType,
-        discountValue: editing.discountValue,
-        startsAt: editing.startsAt,
-        endsAt: editing.endsAt,
-        isEnabled: editing.isEnabled,
-        targetType: editing.targetType ?? (editing.productId ? 'PRODUCT' : 'ALL'),
-        categoryIds: editing.categoryIds ?? [],
-        productIds: editing.productIds ?? (editing.productId ? [editing.productId] : []),
-        excludedProductIds: editing.excludedProductIds ?? [],
-        productId: editing.productId,
+        name: promotion.name,
+        discountType: promotion.discountType,
+        discountValue: promotion.discountValue,
+        startsAt: promotion.startsAt,
+        endsAt: promotion.endsAt,
+        isEnabled: promotion.isEnabled,
+        targetType,
+        categoryIds: promotion.categoryIds ?? [],
+        productIds: targetType === 'PRODUCT'
+          ? promotion.productIds ?? (promotion.productId ? [promotion.productId] : [])
+          : [],
+        excludedProductIds: promotion.excludedProductIds ?? [],
       });
     }
     setFormError('');
     setProductSearch('');
     setProductCatFilter('');
     setExcludeSearch('');
-  }, [editing, categories]);
+    setEditing(promotion);
+  };
 
   useEffect(() => {
     if (!editing) return;
@@ -350,17 +349,15 @@ export function AdminPromotions() {
         {
           ...form,
           name,
-          productId:
-            form.targetType === 'PRODUCT' && form.productIds?.length === 1
-              ? form.productIds[0]
-              : form.productId,
+          categoryIds: form.targetType === 'CATEGORY' ? form.categoryIds : undefined,
+          productIds: form.targetType === 'PRODUCT' ? form.productIds : undefined,
+          productId: form.targetType === 'PRODUCT' && form.productIds?.length === 1
+            ? form.productIds[0] : undefined,
         },
         editing && editing !== 'new' ? editing.id : undefined
       );
 
-      await client.invalidateQueries({ queryKey: ['admin-promotions'] });
-      await client.invalidateQueries({ queryKey: ['admin-products'] });
-      await client.invalidateQueries({ queryKey: ['products'] });
+      await client.invalidateQueries();
       setEditing(null);
     } catch (caught) {
       setFormError(caught instanceof Error ? caught.message : 'Không lưu được chương trình.');
@@ -456,7 +453,7 @@ export function AdminPromotions() {
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand bg-red-50 hover:bg-red-100 border border-red-200 px-2 py-0.5 rounded transition-colors text-left"
               title="Bấm để xem chi tiết các sản phẩm áp dụng"
             >
-              <Folder size={13} /> {catNames.length} danh mục ({promotion.appliedCount ?? 0} sp)
+              <Folder size={13} /> {promotion.categoryIds?.length ?? 0} danh mục ({promotion.appliedCount ?? 0} sp)
               <Eye size={12} className="ml-1 text-brand" />
             </button>
             {excludedCount > 0 && (
@@ -512,7 +509,7 @@ export function AdminPromotions() {
             <button
               type="button"
               className="btn-primary inline-flex items-center gap-2 shadow-sm py-2"
-              onClick={() => setEditing('new')}
+              onClick={() => openEditor('new')}
             >
               <Plus size={16} /> Tạo chương trình mới
             </button>
@@ -676,7 +673,7 @@ export function AdminPromotions() {
 
                         <button
                           type="button"
-                          onClick={() => setEditing(promo)}
+                          onClick={() => openEditor(promo)}
                           className="text-xs px-2.5 py-1 font-semibold text-slate-700 border border-slate-300 hover:bg-slate-100 flex items-center gap-1 transition-colors"
                           title="Chỉnh sửa"
                         >
@@ -943,9 +940,8 @@ export function AdminPromotions() {
                         const isSelected = form.categoryIds?.includes(cat.id);
                         const count = countPerCategory.get(cat.id) ?? 0;
                         return (
-                          <div
+                          <label
                             key={cat.id}
-                            onClick={() => toggleCategory(cat.id)}
                             className={`p-2.5 border cursor-pointer flex items-center justify-between text-xs transition-colors select-none ${
                               isSelected
                                 ? 'bg-white border-brand text-brand font-bold shadow-xs'
@@ -964,7 +960,7 @@ export function AdminPromotions() {
                             <span className="text-[11px] text-slate-400 shrink-0 font-normal">
                               ({count} sp)
                             </span>
-                          </div>
+                          </label>
                         );
                       })}
                     </div>
@@ -1445,9 +1441,12 @@ export function AdminPromotions() {
 
             <div className="flex-1 overflow-y-auto py-3 space-y-2">
               {(() => {
-                const eligible = products.filter((p) =>
-                  isProductEligible(p, viewingProductsPromo, categories)
-                );
+                const appliedIds = useDbCatalog && viewingProductsPromo.productIds
+                  ? new Set(viewingProductsPromo.productIds)
+                  : null;
+                const eligible = products.filter((p) => appliedIds
+                  ? appliedIds.has(p.id)
+                  : isProductEligible(p, viewingProductsPromo, categories));
                 if (eligible.length === 0) {
                   return (
                     <div className="text-center py-8 text-slate-400 text-sm">
@@ -1458,7 +1457,7 @@ export function AdminPromotions() {
                 return (
                   <div className="divide-y divide-slate-100">
                     {eligible.map((p) => {
-                      const basePrice = p.minPrice;
+                      const basePrice = p.originalPrice ?? p.minPrice;
                       const discounted =
                         viewingProductsPromo.discountType === 'PERCENT'
                           ? Math.max(

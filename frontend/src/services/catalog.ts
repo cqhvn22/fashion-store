@@ -4,6 +4,15 @@ import { endpoints } from './endpoints';
 import { httpClient, useDbCatalog } from './httpClient';
 import { applyPromotionsToProductList, getMockPromotions } from './promotions';
 import { broadcastSync, readLocal, writeLocal } from './storage';
+import { rankSearchProducts } from '../utils/productSearch';
+
+export interface ProductSearchSuggestion {
+  id: string;
+  slug: string;
+  name: string;
+  imageUrl: string | null;
+  minPrice: number | null;
+}
 
 const key = 'fashionhub_products';
 const DATASET_VERSION_KEY = 'fashionhub_catalog_dataset_version';
@@ -87,6 +96,19 @@ export const categoryService = {
   },
 };
 export const productService = {
+  async suggestions(q: string, signal?: AbortSignal): Promise<ProductSearchSuggestion[]> {
+    if (useDbCatalog) {
+      const { data } = await httpClient.get<{ data: ProductSearchSuggestion[] }>(
+        `${endpoints.products}/suggestions`,
+        { params: { q }, signal },
+      );
+      return data.data;
+    }
+    const { content } = await productService.list({ q, limit: 5 });
+    return content.map(({ id, slug, name, images, minPrice }) => ({
+      id, slug, name, imageUrl: images[0]?.url ?? null, minPrice,
+    }));
+  },
   async homeSelection(section: 'new' | 'popular' | 'sale' | 'category', seed: number, showcase?: HomeCategoryShowcase): Promise<Product[]> {
     if (useDbCatalog) {
       const { data } = await httpClient.get<{ data: Product[] }>(`${endpoints.products}/home-selection`, {
@@ -162,10 +184,7 @@ export const productService = {
       }
       items = items.filter((item) => ids.has(item.categoryId));
     }
-    if (query.q)
-      items = items.filter((item) =>
-        `${item.name} ${item.description}`.toLowerCase().includes(query.q!.toLowerCase()),
-      );
+    if (query.q?.trim()) items = rankSearchProducts(items, getMockCategories(), query.q);
     if (query.minPrice) items = items.filter((item) => item.minPrice >= query.minPrice!);
     if (query.maxPrice) items = items.filter((item) => item.minPrice <= query.maxPrice!);
     if (query.size)
@@ -180,6 +199,7 @@ export const productService = {
     if (query.sort === 'price_desc') items.sort((a, b) => b.minPrice - a.minPrice);
     if (query.sort === 'newest') items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     if (query.sort === 'bestselling') items.sort((a, b) => b.soldCount - a.soldCount);
+    if (query.sort === 'name_asc') items.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
     const page = Math.max(1, query.page ?? 1),
       size = query.limit ?? 12;
     return {

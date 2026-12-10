@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, MapPin, Minus, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { z } from 'zod';
 import { EmptyState, PageHeading } from '../../components/common';
 import { ProvinceWardFields, isValidDivision } from '../../components/ProvinceWardFields';
@@ -194,7 +194,8 @@ export function CheckoutPage() {
   const [selectedAddressId, setSelectedAddressId] = useState('');
   const [rememberAddress, setRememberAddress] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState<'COD' | 'PAYOS'>('COD');
-  const [paymentOrderId, setPaymentOrderId] = useState<string | null>(null);
+  const submittingOrder = useRef(false);
+  const orderRecorded = useRef(false);
   const addressPrefilled = useRef(false);
   const checkoutKey = useRef(crypto.randomUUID());
   const { data: addresses = [], isLoading: addressesLoading, error: addressesError } = useQuery({
@@ -273,7 +274,7 @@ export function CheckoutPage() {
   };
   const subtotal = cartSubtotal(items);
   const tierQuote = useQuery({ queryKey: ['loyalty-quote', subtotal], queryFn: () => loyaltyService.quote(subtotal), enabled: useDbOrders && subtotal > 0 });
-  const checkoutLocked = isSubmitting || paymentOrderId !== null;
+  const checkoutLocked = isSubmitting || orderRecorded.current;
   const hasStockShortage = items.some((item) => item.quantity > (item.availableStock ?? Infinity));
   const changeQuantity = (item: CartItem, difference: number) => {
     setCheckoutItems((current) => current.map((line) => line.id === item.id
@@ -303,11 +304,12 @@ export function CheckoutPage() {
       />
       <form
         onSubmit={handleSubmit(async ({ note, ...address }) => {
-          if (paymentOrderId) return;
+          if (submittingOrder.current || orderRecorded.current || !items.length) return;
           if (!user) {
             navigate('/login', { state: { from: '/checkout' } });
             return;
           }
+          submittingOrder.current = true;
           setServerError('');
           try {
             let confirmedItems = items;
@@ -326,14 +328,18 @@ export function CheckoutPage() {
             if (rememberAddress && user) await saveCurrentAddress(address);
             const order = await orderService.create({ userId: user.id, items: confirmedItems, address, note,
               paymentMethod, idempotencyKey: checkoutKey.current });
-            if (paymentMethod === 'PAYOS') {
-              setPaymentOrderId(order.id);
-              return;
-            }
-            await client.invalidateQueries();
-            navigate(`/checkout/success/${order.id}`);
+            orderRecorded.current = true;
+            useCartStore.getState().consumeOrderedItems(order.items);
+            client.setQueryData(['order', order.id], order);
+            void client.invalidateQueries();
+            navigate(`/checkout/success/${order.id}`, {
+              replace: true,
+              state: { showPayment: order.paymentMethod === 'PAYOS' },
+            });
           } catch (error) {
             setServerError(error instanceof Error ? error.message : 'Đặt hàng thất bại.');
+          } finally {
+            submittingOrder.current = false;
           }
         })}
         className="grid lg:grid-cols-[1fr_360px] gap-6"
@@ -633,13 +639,13 @@ export function CheckoutPage() {
           </p>
         </aside>
       </form>
-      {paymentOrderId && <PayosPaymentModal orderId={paymentOrderId}
-        onClose={() => navigate(`/account/orders/${paymentOrderId}`)} />}
     </div>
   );
 }
 export function SuccessPage() {
   const { orderId } = useParams();
+  const { state } = useLocation();
+  const [showPayment, setShowPayment] = useState(state?.showPayment === true);
   const { data: order } = useQuery({
     queryKey: ['order', orderId],
     queryFn: () => orderService.byId(orderId!),
@@ -647,6 +653,9 @@ export function SuccessPage() {
   });
   return (
     <div className="container-shell py-16">
+      {orderId && showPayment && (
+        <PayosPaymentModal orderId={orderId} onClose={() => setShowPayment(false)} />
+      )}
       <div className="max-w-xl mx-auto bg-white text-center p-8 md:p-12 rounded">
         <CheckCircle2 size={58} className="text-green-600 mx-auto mb-5" />
         <h1 className="text-2xl font-bold">Đã ghi nhận đơn hàng!</h1>

@@ -273,6 +273,11 @@ describe('Quản lý chương trình giảm giá (Promotions)', () => {
     const nameInput = screen.getByPlaceholderText(/Flash Sale Cuối Tuần/i);
     fireEvent.change(nameInput, { target: { value: 'Flash sale' } });
 
+    const category = await screen.findByRole('checkbox', { name: /Áo phông nam/i });
+    expect(category).not.toBeChecked();
+    fireEvent.click(category);
+    expect(category).toBeChecked();
+
     // Bấm lưu chương trình
     const saveBtn = screen.getByRole('button', { name: /LƯU CHƯƠNG TRÌNH/i });
     fireEvent.click(saveBtn);
@@ -282,5 +287,8 @@ describe('Quản lý chương trình giảm giá (Promotions)', () => {
       expect(screen.queryByRole('heading', { name: /Tạo chương trình giảm giá mới/i })).not.toBeInTheDocument();
       expect(screen.getByText('Flash sale')).toBeInTheDocument();
     });
+    expect(screen.getByRole('button', { name: /1 danh mục/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Sửa$/i }));
+    expect(screen.getByRole('checkbox', { name: /Áo phông nam/i })).toBeChecked();
   });
 });

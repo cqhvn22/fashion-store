@@ -381,28 +381,17 @@ export function saveMockPromotion(input: PromotionInput, id?: string): ProductPr
 export const promotionService = {
   async list(): Promise<ProductPromotion[]> {
     if (!useDbCatalog) return getMockPromotions();
-    try {
-      const { data } = await httpClient.get<{ data: ProductPromotion[] }>(endpoint);
-      return data.data;
-    } catch {
-      return getMockPromotions();
-    }
+    const { data } = await httpClient.get<{ data: ProductPromotion[] }>(endpoint);
+    return data.data;
   },
 
   async save(input: PromotionInput, id?: string): Promise<ProductPromotion> {
     if (!useDbCatalog) return saveMockPromotion(input, id);
-    try {
-      const { data } = id
-        ? await httpClient.put<{ data: ProductPromotion }>(`${endpoint}/${id}`, input)
-        : await httpClient.post<{ data: ProductPromotion }>(endpoint, input);
-      broadcastSync(PROMOTIONS_KEY);
-      return data.data;
-    } catch (error) {
-      if (error instanceof Error && error.message && !error.message.includes('Không thể kết nối máy chủ')) {
-        throw error;
-      }
-      return saveMockPromotion(input, id);
-    }
+    const { data } = id
+      ? await httpClient.put<{ data: ProductPromotion }>(`${endpoint}/${id}`, input)
+      : await httpClient.post<{ data: ProductPromotion }>(endpoint, input);
+    broadcastSync(PROMOTIONS_KEY);
+    return data.data;
   },
 
   async remove(id: string): Promise<void> {
@@ -413,15 +402,8 @@ export const promotionService = {
       applyPromotionsToMockProducts(nextList);
       return;
     }
-    try {
-      await httpClient.delete(`${endpoint}/${id}`);
-      broadcastSync(PROMOTIONS_KEY);
-    } catch {
-      const currentList = readLocal<ProductPromotion[]>(PROMOTIONS_KEY, defaultPromotions);
-      const nextList = currentList.filter((item) => item.id !== id);
-      writeLocal(PROMOTIONS_KEY, nextList);
-      applyPromotionsToMockProducts(nextList);
-    }
+    await httpClient.delete(`${endpoint}/${id}`);
+    broadcastSync(PROMOTIONS_KEY);
   },
 
   async resetDefaults(): Promise<ProductPromotion[]> {

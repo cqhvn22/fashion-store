@@ -7,6 +7,7 @@ interface CartState {
   updateQuantity: (id: string, quantity: number) => void;
   toggle: (id: string) => void;
   remove: (id: string) => void;
+  consumeOrderedItems: (items: Pick<CartItem, 'variantId' | 'quantity'>[]) => void;
   clear: () => void;
 }
 
@@ -90,6 +91,18 @@ export const useCartStore = create<CartState>()(
           ),
         })),
       remove: (id) => set((state) => ({ items: state.items.filter((item) => item.id !== id) })),
+      consumeOrderedItems: (orderedItems) =>
+        set((state) => {
+          const quantities = new Map(orderedItems.map((item) => [item.variantId, item.quantity]));
+          return {
+            items: state.items.flatMap((item) => {
+              const orderedQuantity = quantities.get(item.variantId);
+              if (orderedQuantity === undefined) return [item];
+              const quantity = item.quantity - orderedQuantity;
+              return quantity > 0 ? [{ ...item, quantity }] : [];
+            }),
+          };
+        }),
       clear: () => set({ items: [] }),
     }),
     {
