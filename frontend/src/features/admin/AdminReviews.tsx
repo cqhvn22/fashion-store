@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Star } from 'lucide-react';
 import { reviewService } from '../../services/reviews';
@@ -11,6 +12,12 @@ export function AdminReviews() {
   const [reply, setReply] = useState('');
   const client = useQueryClient();
   const { data, isLoading, error } = useQuery({ queryKey: ['admin-reviews', page], queryFn: () => reviewService.adminList(page) });
+  const groups = new Map<string, ProductReview[]>();
+  for (const review of data?.content ?? []) {
+    const reviews = groups.get(review.productId) ?? [];
+    reviews.push(review);
+    groups.set(review.productId, reviews);
+  }
   const visibility = useMutation({
     mutationFn: (review: ProductReview) => reviewService.setVisibility(review.id, review.status === 'HIDDEN'),
     onSuccess: () => { void client.invalidateQueries({ queryKey: ['admin-reviews'] }); void client.invalidateQueries({ queryKey: ['reviews'] }); void client.invalidateQueries({ queryKey: ['products'] }); },
@@ -22,14 +29,21 @@ export function AdminReviews() {
   return <div className="p-5 lg:p-8">
     <div className="mb-6"><p className="text-xs text-brand font-bold uppercase tracking-wider">Phản hồi khách hàng</p><h1 className="text-3xl font-black uppercase">Đánh giá sản phẩm</h1><p className="text-sm text-slate-500 mt-2">Xem nhận xét đã mua hàng, phản hồi hoặc ẩn nội dung không phù hợp.</p></div>
     {isLoading ? <p>Đang tải đánh giá...</p> : error ? <p role="alert" className="field-error">{error.message}</p> : !data?.content.length ? <div className="bg-white border p-8 text-slate-500">Chưa có đánh giá nào.</div> : <div className="space-y-3">
-      {data.content.map((review) => <article key={review.id} className="bg-white border p-5">
-        <div className="flex flex-wrap justify-between gap-3"><div><strong>{review.productName ?? review.productId}</strong><p className="text-xs text-slate-500 mt-1">{review.reviewerName} · {review.color} / {review.size} · {new Date(review.createdAt).toLocaleDateString('vi-VN')}</p></div><span className={review.status === 'HIDDEN' ? 'text-slate-500 text-xs' : 'text-emerald-700 text-xs'}>{review.status === 'HIDDEN' ? 'Đã ẩn' : 'Đang hiển thị'}</span></div>
+      {[...groups.entries()].map(([productId, reviews]) => <section key={productId} className="bg-white border">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-slate-50 px-5 py-3">
+          <h2 className="font-bold">{reviews[0].productName ?? productId}</h2>
+          <Link className="btn-outline !px-3 !py-2 !text-xs" to={`/products/${productId}`} target="_blank" rel="noopener">
+            Xem trang sản phẩm ↗
+          </Link>
+        </div>
+        {reviews.map((review) => <article key={review.id} className="border-b p-5 last:border-b-0">
+        <div className="flex flex-wrap justify-between gap-3"><p className="text-xs text-slate-500 mt-1">{review.reviewerName} · {review.color} / {review.size} · {new Date(review.createdAt).toLocaleDateString('vi-VN')}</p><span className={review.status === 'HIDDEN' ? 'text-slate-500 text-xs' : 'text-emerald-700 text-xs'}>{review.status === 'HIDDEN' ? 'Đã ẩn' : 'Đang hiển thị'}</span></div>
         <div className="flex gap-0.5 mt-3">{[1, 2, 3, 4, 5].map((star) => <Star key={star} size={15} className={star <= review.rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'} />)}</div>
         <p className="text-sm whitespace-pre-wrap mt-3">{review.content}</p>
         {!!review.images?.length && <div className="flex flex-wrap gap-2 mt-3">{review.images.map((url) => <img key={url} src={reviewImageUrl(url)} alt="Ảnh đánh giá" className="w-16 h-16 object-cover border" />)}</div>}
         {review.sellerReply && <p className="text-sm bg-slate-50 p-3 mt-3"><strong>Phản hồi:</strong> {review.sellerReply}</p>}
         <div className="flex gap-2 mt-4"><button type="button" className="btn-outline text-xs" disabled={visibility.isPending} onClick={() => visibility.mutate(review)}>{review.status === 'HIDDEN' ? 'Hiển thị lại' : 'Ẩn đánh giá'}</button><button type="button" className="btn-outline text-xs" onClick={() => { setSelected(review); setReply(review.sellerReply ?? ''); }}>Phản hồi</button></div>
-      </article>)}
+      </article>)}</section>)}
     </div>}
     {visibility.error && <p role="alert" className="field-error mt-3">{visibility.error.message}</p>}
     {data && data.totalPages > 1 && <div className="flex items-center gap-3 mt-6"><button type="button" className="btn-outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Trước</button><span>{page} / {data.totalPages}</span><button type="button" className="btn-outline" disabled={data.last} onClick={() => setPage(page + 1)}>Sau</button></div>}

@@ -64,6 +64,19 @@ public class GatewayRoutes {
                 || matches(context.request().path(), "/api/v1/admin/ai");
         Duration timeout = isAi ? Duration.ofSeconds(120) : Duration.ofSeconds(15);
         try {
+            String authorization = context.request().getHeader("Authorization");
+            if (authorization != null && authorization.regionMatches(true, 0, "Bearer ", 0, 7)
+                    && !matches(context.request().path(), "/api/v1/auth")
+                    && !context.request().path().equals("/api/v1/users/me/session")) {
+                HttpResponse<byte[]> session = client.send(HttpRequest.newBuilder(
+                        URI.create(authUrl.replaceFirst("/$", "") + "/api/v1/users/me/session"))
+                        .header("Authorization", authorization).timeout(Duration.ofSeconds(5)).GET().build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+                if (session.statusCode() != 200) {
+                    respond(context, session);
+                    return;
+                }
+            }
             HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(origin + context.request().uri()))
                     .timeout(timeout);
             context.request().headers().forEach(header -> {
@@ -78,15 +91,7 @@ public class GatewayRoutes {
 
             HttpResponse<byte[]> upstream = client.send(
                     request.build(), HttpResponse.BodyHandlers.ofByteArray());
-            context.response().setStatusCode(upstream.statusCode());
-            upstream.headers().map().forEach((name, values) -> {
-                String lowerName = name.toLowerCase(Locale.ROOT);
-                if (!name.startsWith(":") && !HOP_HEADERS.contains(lowerName)
-                        && !lowerName.startsWith("access-control-")) {
-                    values.forEach(value -> context.response().headers().add(name, value));
-                }
-            });
-            context.response().end(Buffer.buffer(upstream.body()));
+            respond(context, upstream);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             LOG.warn("Upstream request interrupted", error);
@@ -95,6 +100,18 @@ public class GatewayRoutes {
             LOG.warnf(error, "Upstream request failed for %s", context.request().path());
             context.response().setStatusCode(502).end("Upstream unavailable");
         }
+    }
+
+    private void respond(RoutingContext context, HttpResponse<byte[]> upstream) {
+        context.response().setStatusCode(upstream.statusCode());
+        upstream.headers().map().forEach((name, values) -> {
+            String lowerName = name.toLowerCase(Locale.ROOT);
+            if (!name.startsWith(":") && !HOP_HEADERS.contains(lowerName)
+                    && !lowerName.startsWith("access-control-")) {
+                values.forEach(value -> context.response().headers().add(name, value));
+            }
+        });
+        context.response().end(Buffer.buffer(upstream.body()));
     }
 
     private String targetFor(String path) {

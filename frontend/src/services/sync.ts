@@ -4,6 +4,7 @@ import { useCartStore } from '../stores/cartStore';
 import { useWishlistStore } from '../stores/wishlistStore';
 import { useAuthStore } from '../stores/authStore';
 import { getStoredMockNotifications } from './notifications';
+import { featuredCategoriesKey } from './featuredCategories';
 
 let isInitialized = false;
 
@@ -21,6 +22,7 @@ export function setupGlobalSync(queryClient: QueryClient): () => void {
     if (!key) return;
 
     if (key === 'fashionhub_orders') {
+      void queryClient.invalidateQueries({ queryKey: ['featured-categories'] });
       void queryClient.invalidateQueries({ queryKey: ['order'] });
       void queryClient.invalidateQueries({ queryKey: ['orders'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
@@ -35,6 +37,7 @@ export function setupGlobalSync(queryClient: QueryClient): () => void {
     }
 
     if (key === 'fashionhub_products' || key === 'fashionhub_categories') {
+      void queryClient.invalidateQueries({ queryKey: ['featured-categories'] });
       void queryClient.invalidateQueries({ queryKey: ['products'] });
       void queryClient.invalidateQueries({ queryKey: ['product'] });
       void queryClient.invalidateQueries({ queryKey: ['categories'] });
@@ -52,6 +55,10 @@ export function setupGlobalSync(queryClient: QueryClient): () => void {
     if (key === 'fashionhub_home_categories') {
       void queryClient.invalidateQueries({ queryKey: ['home-categories'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-home-categories'] });
+    }
+    if (key === featuredCategoriesKey) {
+      void queryClient.invalidateQueries({ queryKey: ['featured-categories'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin-featured-categories'] });
     }
 
     if (key === 'fashionhub_cart') {

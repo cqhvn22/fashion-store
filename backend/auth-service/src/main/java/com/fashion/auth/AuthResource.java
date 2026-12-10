@@ -66,16 +66,26 @@ public class AuthResource {
     public Map<String, Object> login(Login request) {
         Api.require(request != null && InputRules.email(request.email()) && request.password() != null,
                 400, "INVALID_INPUT", "Thiếu email hoặc mật khẩu");
-        Map<String, Object> row = Sql.one(database,
-                "SELECT id,password_hash,role,status FROM users WHERE lower(email)=?",
-                request.email().trim().toLowerCase(Locale.ROOT));
-        Api.require(row != null && "ACTIVE".equals(row.get("status"))
-                && BcryptUtil.matches(request.password(), (String) row.get("passwordHash")),
-                401, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng");
-        UUID id = (UUID) row.get("id");
-        return Api.ok(Map.of("user", user(id),
-                "accessToken", accessToken(id, (String) row.get("role")),
-                "refreshToken", newRefreshToken(id)));
+        try (Connection connection = database.getConnection()) {
+            connection.setAutoCommit(false);
+            Map<String, Object> row = Sql.one(connection,
+                    "SELECT id,email,full_name,phone,avatar_url,role,status,created_at,password_hash,session_version FROM users WHERE lower(email)=? FOR SHARE",
+                    request.email().trim().toLowerCase(Locale.ROOT));
+            Api.require(row != null && "ACTIVE".equals(row.get("status"))
+                    && BcryptUtil.matches(request.password(), (String) row.get("passwordHash")),
+                    401, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng");
+            UUID id = (UUID) row.get("id");
+            String refresh = randomToken();
+            Sql.update(connection, "INSERT INTO refresh_tokens(id,user_id,token_hash) VALUES (?,?,?)",
+                    UUID.randomUUID(), id, hash(refresh));
+            connection.commit();
+            String access = accessToken(id, row);
+            row.remove("passwordHash");
+            row.remove("sessionVersion");
+            return Api.ok(Map.of("user", row, "accessToken", access, "refreshToken", refresh));
+        } catch (java.sql.SQLException error) {
+            throw new IllegalStateException("Login failed", error);
+        }
     }
 
     @POST @Path("/refresh")
@@ -84,20 +94,23 @@ public class AuthResource {
                 "INVALID_INPUT", "Thiếu refresh token");
         try (Connection connection = database.getConnection()) {
             connection.setAutoCommit(false);
-            Map<String, Object> token = Sql.one(connection,
-                    "SELECT id,user_id FROM refresh_tokens WHERE token_hash=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) FOR UPDATE",
-                    hash(request.refreshToken()));
-            Api.require(token != null, 401, "INVALID_TOKEN", "Refresh token không hợp lệ");
-            UUID id = (UUID) token.get("userId");
-            Map<String, Object> account = Sql.one(connection, "SELECT role,status FROM users WHERE id=?", id);
+            String tokenHash = hash(request.refreshToken());
+            Map<String, Object> account = Sql.one(connection, """
+                    SELECT u.id,u.role,u.status,u.session_version FROM users u
+                    JOIN refresh_tokens r ON r.user_id=u.id WHERE r.token_hash=? FOR SHARE OF u
+                    """, tokenHash);
             Api.require(account != null && "ACTIVE".equals(account.get("status")), 401,
                     "INVALID_TOKEN", "Tài khoản không khả dụng");
+            Map<String, Object> token = Sql.one(connection,
+                    "SELECT id FROM refresh_tokens WHERE token_hash=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) FOR UPDATE", tokenHash);
+            Api.require(token != null, 401, "INVALID_TOKEN", "Refresh token không hợp lệ");
+            UUID id = (UUID) account.get("id");
             Sql.update(connection, "UPDATE refresh_tokens SET revoked_at=now() WHERE id=?", token.get("id"));
             String next = randomToken();
             Sql.update(connection, "INSERT INTO refresh_tokens(id,user_id,token_hash) VALUES (?,?,?)",
                     UUID.randomUUID(), id, hash(next));
             connection.commit();
-            return Api.ok(Map.of("accessToken", accessToken(id, (String) account.get("role")),
+            return Api.ok(Map.of("accessToken", accessToken(id, account),
                     "refreshToken", next));
         } catch (java.sql.SQLException error) {
             throw new IllegalStateException("Refresh failed", error);
@@ -118,18 +131,13 @@ public class AuthResource {
         return Sql.one(database, "SELECT id,email,full_name,phone,avatar_url,role,status,created_at FROM users WHERE id=?", id);
     }
 
-    private String accessToken(UUID id, String role) {
+    private String accessToken(UUID id, Map<String, Object> account) {
         return Jwt.issuer("fashion-auth").subject(id.toString()).upn(id.toString())
-                .groups(Set.of(role)).claim("exp", Instant.now().plusSeconds(ttlSeconds).getEpochSecond())
+                .groups(Set.of(account.get("role").toString())).claim("sessionVersion", account.get("sessionVersion"))
+                .claim("exp", Instant.now().plusSeconds(ttlSeconds).getEpochSecond())
                 .signWithSecret(secret);
     }
 
-    private String newRefreshToken(UUID id) {
-        String token = randomToken();
-        Sql.update(database, "INSERT INTO refresh_tokens(id,user_id,token_hash) VALUES (?,?,?)",
-                UUID.randomUUID(), id, hash(token));
-        return token;
-    }
 
     private String randomToken() {
         byte[] bytes = new byte[32];

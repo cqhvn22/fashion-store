@@ -1,4 +1,5 @@
 import type { HomeBanner } from '../types/models';
+import type { BannerDesign } from '../types/bannerDesign';
 import { httpClient, useDbCatalog } from './httpClient';
 import { broadcastSync, readLocal, writeLocal } from './storage';
 
@@ -15,8 +16,27 @@ export const bannerService = {
   },
   async listAdmin(): Promise<HomeBanner[]> {
     if (!useDbCatalog) return readLocal(key, demo);
-    const { data } = await httpClient.get<{ data: HomeBanner[] }>('/admin/banners');
-    return data.data;
+    const { data } = await httpClient.get<{ data: (Omit<HomeBanner, 'editorState'> & {
+      editorState?: string | null;
+    })[] }>('/admin/banners');
+    return data.data.map(({ editorState, ...banner }) => {
+      let design: BannerDesign | null = null;
+      try {
+        const parsed = JSON.parse(editorState ?? 'null') as BannerDesign | null;
+        if (parsed?.version === 1 && parsed.crop
+          && [parsed.crop.x, parsed.crop.y, parsed.crop.width, parsed.crop.height].every(Number.isFinite)
+          && parsed.crop.width > 0 && parsed.crop.width <= 1600 && parsed.crop.height > 0 && parsed.crop.height <= 700
+          && Array.isArray(parsed.layers) && parsed.layers.length <= 12
+          && parsed.layers.every((layer) => layer && (layer.kind === 'text'
+            ? typeof layer.text === 'string'
+            : layer.kind === 'image' && typeof layer.source === 'string' && Array.isArray(layer.erase)))) {
+          design = parsed;
+        }
+      } catch {
+        // Legacy or damaged project data can still be edited using the exported image.
+      }
+      return { ...banner, editorState: design };
+    });
   },
   async save(item: HomeBanner): Promise<void> {
     if (!useDbCatalog) {

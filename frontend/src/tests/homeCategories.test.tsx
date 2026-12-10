@@ -1,12 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminHomeCategories } from '../features/admin/AdminHomeCategories';
 import { HomePage } from '../features/catalog/CatalogPages';
 import { homeCategoryService } from '../services/homeCategories';
+import { categoryService } from '../services/catalog';
+import { featuredCategoryService } from '../services/featuredCategories';
 
 describe('Quản lý danh mục hiển thị Trang chủ (Home Category Showcases)', () => {
+  it('xếp danh mục con theo số lượng đã bán và ưu tiên thứ tự ghim do admin lưu', async () => {
+    await featuredCategoryService.save([]);
+    const categories = await categoryService.list();
+    const automatic = await featuredCategoryService.list();
+    expect(automatic.length).toBeGreaterThan(1);
+    expect(automatic.every((item) => categories.find((category) => category.id === item.id)?.parentId))
+      .toBe(true);
+    expect(automatic.map((item) => item.soldCount)).toEqual(
+      automatic.map((item) => item.soldCount).sort((a, b) => b - a),
+    );
+    const [first, second] = automatic;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MemoryRouter><AdminHomeCategories /></MemoryRouter></QueryClientProvider>);
+    const settings = within(screen.getByRole('region', { name: 'Danh mục nổi bật' }));
+    const select = await settings.findByRole('combobox', { name: /Ghim danh mục con/ });
+    fireEvent.change(select, { target: { value: first.id } });
+    fireEvent.change(select, { target: { value: second.id } });
+    fireEvent.click(settings.getByRole('button', { name: 'Đưa danh mục 2 lên' }));
+    fireEvent.click(settings.getByRole('button', { name: 'Lưu danh mục nổi bật' }));
+    await settings.findByText('Đã lưu danh mục nổi bật.');
+    expect((await featuredCategoryService.list()).slice(0, 2).map((item) => item.id)).toEqual([second.id, first.id]);
+    await featuredCategoryService.save([]);
+    client.clear();
+  });
+
   it('homeCategoryService cung cấp danh sách danh mục trang chủ ban đầu', async () => {
     const list = await homeCategoryService.list();
     expect(list.length).toBeGreaterThan(0);

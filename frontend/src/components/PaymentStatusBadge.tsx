@@ -1,6 +1,6 @@
 import type { Order } from '../types/models';
 
-export function PaymentStatusBadge({ order }: { order: Order }) {
+export function PaymentStatusBadge({ order }: { order: Pick<Order, 'paymentMethod' | 'paymentStatus'> }) {
   if (order.paymentMethod !== 'PAYOS' && order.paymentStatus !== 'PAID') return null;
   const status = order.paymentStatus;
   const label = status === 'PAID' ? 'Đã thanh toán'

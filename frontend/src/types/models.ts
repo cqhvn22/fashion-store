@@ -1,3 +1,5 @@
+import type { BannerDesign } from './bannerDesign';
+
 export type ProductStatus = 'ACTIVE' | 'INACTIVE' | 'DRAFT';
 export interface ProductImage {
   id: string;
@@ -10,6 +12,7 @@ export interface HomeBanner {
   title: string;
   subtitle: string;
   imageUrl: string;
+  editorState?: BannerDesign | null;
   linkUrl: string;
   buttonLabel: string;
   sortOrder: number;

@@ -17,6 +17,7 @@ import { homeCategoryService } from '../../services/homeCategories';
 import type { HomeCategoryShowcase } from '../../types/models';
 import { formatCurrency } from '../../utils/format';
 import { getThumbnailUrl, showProductPlaceholder } from '../../utils/images';
+import { FeaturedCategorySettings } from './FeaturedCategorySettings';
 
 export function AdminHomeCategories() {
   const client = useQueryClient();
@@ -233,7 +234,7 @@ export function AdminHomeCategories() {
       <PageHeading
         eyebrow="CATALOG / HIỂN THỊ"
         title="Quản lý danh mục hiển thị Trang chủ"
-        description="Tùy biến các khối danh mục nổi bật hiển thị trên trang chủ với chế độ chọn toàn bộ sản phẩm hoặc tự tay chọn sản phẩm mong muốn."
+        description="Quản lý danh mục nổi bật và các khối bộ sưu tập trên trang chủ."
         action={
           <button type="button" className="btn-primary flex items-center gap-1.5" onClick={openCreateModal}>
             <Plus size={16} /> Thêm danh mục trang chủ
@@ -257,6 +258,7 @@ export function AdminHomeCategories() {
         </Link>
       </div>
 
+      <FeaturedCategorySettings />
       <div className="panel">
         {isLoading ? (
           <p className="text-slate-500 py-8 text-center text-sm">Đang tải danh sách hiển thị...</p>

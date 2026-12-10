@@ -38,7 +38,12 @@ export const useAuthStore = create<AuthState>()(
       ready: false,
       restoreAuth: async () => {
         if (get().ready) return;
-        if (!useDbAuth) { set({ ready: true }); return; }
+        if (!useDbAuth) {
+          const user = get().user;
+          const locked = user && readLocal<Record<string, User['status']>>('fashionhub_user_status', {})[user.id] === 'LOCKED';
+          set({ ready: true, user: locked ? null : user });
+          return;
+        }
         if (!savedRefreshToken() && !hasAccessToken()) {
           set({ user: null, ready: true }); return;
         }
@@ -61,7 +66,9 @@ export const useAuthStore = create<AuthState>()(
             (custom && (await mockDigest(password, custom.salt)) === custom.digest
               ? custom.user
               : null);
-          if (!user) throw new Error('Email hoặc mật khẩu không đúng.');
+          if (!user || readLocal<Record<string, User['status']>>('fashionhub_user_status', {})[user.id] === 'LOCKED') {
+            throw new Error('Email hoặc mật khẩu không đúng.');
+          }
           set({ user });
           return;
         }

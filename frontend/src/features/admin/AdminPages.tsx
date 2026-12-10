@@ -19,7 +19,10 @@ import { orderService } from '../../services/orders';
 import { httpClient, useDbAi, useDbAuth, useDbOrders, useDbCatalog } from '../../services/httpClient';
 import { uploadImage } from '../../services/media';
 import { bannerService } from '../../services/banners';
-import type { Category, HomeBanner, Order, OrderStatus, Product, ProductImage } from '../../types/models';
+import { BannerImageEditor } from './BannerImageEditor';
+import { usePeriodReport } from './reportPeriods';
+import { readLocal, writeLocal } from '../../services/storage';
+import type { Category, HomeBanner, Order, OrderStatus, Product, ProductImage, User } from '../../types/models';
 import { formatCurrency, formatDate, formatOrderStatus } from '../../utils/format';
 import { getCardImageUrl, getThumbnailUrl, showProductPlaceholder } from '../../utils/images';
 import { getPaginationItems } from '../../utils/pagination';
@@ -42,29 +45,17 @@ function AdminModal({ title, onClose, children }: { title: string; onClose: () =
 }
 
 export function AdminDashboard() {
-  const { data: orders = [] } = useQuery({
-    queryKey: ['admin-orders'],
-    queryFn: () => orderService.list(),
-  });
+  const report = usePeriodReport();
   const { data: products = [] } = useQuery({
     queryKey: ['admin-products'],
     queryFn: () =>
       productService.listAdmin(),
   });
-  const revenue = orders
-    .filter((item) => item.status === 'DELIVERED')
-    .reduce((sum, item) => sum + item.totalAmount, 0);
   const lowStock = products.flatMap((item) =>
     item.variants
       .filter((variant) => variant.stockQuantity <= 2)
       .map((variant) => ({ product: item.name, ...variant })),
   );
-  const chart = Array.from({ length: 7 }, (_, index) => ({
-    day: `T${index + 2}`,
-    total: orders
-      .filter((item) => new Date(item.createdAt).getDay() === (index + 1) % 7)
-      .reduce((sum, item) => sum + item.totalAmount, 0),
-  }));
   return (
     <>
       <PageHeading
@@ -72,12 +63,15 @@ export function AdminDashboard() {
         title="Tổng quan cửa hàng"
         description="Theo dõi hoạt động của cửa hàng trong một nơi."
       />
+      {report.picker}
+      {report.error && <ErrorState error={report.error} />}
+      {report.isPending && <p role="status" className="mb-4 text-sm text-slate-600">Đang tải báo cáo…</p>}
       <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
         {[
           ['Sản phẩm', products.length],
-          ['Đơn hàng', orders.length],
-          ['Chờ xử lý', orders.filter((item) => item.status === 'PENDING').length],
-          ['Doanh thu', formatCurrency(revenue)],
+          ['Đơn hàng', report.total],
+          ['Chờ xử lý', report.count('PENDING')],
+          ['Doanh thu đơn đã giao', formatCurrency(report.revenue)],
         ].map(([label, value]) => (
           <div key={label} className="panel">
             <p className="text-slate-500 text-sm">{label}</p>
@@ -87,22 +81,23 @@ export function AdminDashboard() {
       </div>
       <div className="grid xl:grid-cols-2 gap-6">
         <div className="panel">
-          <h2 className="font-bold text-lg mb-5">Đơn hàng theo ngày</h2>
+          <h2 className="font-bold text-lg mb-5">Doanh thu đơn đã giao trong kỳ</h2>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chart}>
+              <BarChart data={report.chart}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="day" />
-                <YAxis />
-                <Tooltip formatter={(value) => formatCurrency(Number(value))} />
-                <Bar dataKey="total" fill="#ee4d2d" radius={[4, 4, 0, 0]} />
+                <XAxis dataKey="label" minTickGap={18} />
+                <YAxis width={68} tickFormatter={(value: number) => new Intl.NumberFormat('vi-VN', { notation: 'compact' }).format(value)} />
+                <Tooltip formatter={(value) => [formatCurrency(Number(value)), 'Doanh thu']} />
+                <Bar dataKey="revenue" fill="#e60012" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
         <div className="panel">
-          <h2 className="font-bold text-lg mb-5">Đơn hàng gần đây</h2>
-          {orders.slice(0, 5).map((item) => (
+          <h2 className="font-bold text-lg mb-5">Đơn hàng gần đây trong kỳ</h2>
+          {!report.isPending && !report.error && !report.recent.length && <p className="text-sm text-slate-600">Chưa có đơn trong kỳ này.</p>}
+          {report.recent.map((item) => (
             <Link
               key={item.id}
               to={`/admin/orders/${item.id}`}
@@ -837,6 +832,7 @@ export function AdminBanners() {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [imageEditorOpen, setImageEditorOpen] = useState(false);
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!editing) return;
@@ -885,11 +881,13 @@ export function AdminBanners() {
         <label className="form-label">Ảnh banner (JPG, PNG, WebP; tối đa 5 MB)<input type="file" accept="image/jpeg,image/png,image/webp" className="field" disabled={uploading} onChange={async (event) => {
           const file = event.target.files?.[0]; if (!file) return;
           setUploading(true); setError('');
-          try { const url = await uploadImage(file); setEditing((current) => current ? { ...current, imageUrl: url } : current); }
+          try { const url = await uploadImage(file); setEditing((current) => current ? { ...current, imageUrl: url, editorState: null } : current); }
           catch (caught) { setError(caught instanceof Error ? caught.message : 'Không tải được ảnh.'); }
           finally { setUploading(false); }
         }} /></label>
         {editing.imageUrl && <img src={editing.imageUrl} alt="Xem trước banner" className="w-full aspect-[16/7] object-cover rounded" />}
+        <button type="button" className="btn-outline" disabled={uploading || saving}
+          onClick={() => setImageEditorOpen(true)}>Chỉnh sửa ảnh</button>
         <label className="form-label">Liên kết khi bấm banner<input required maxLength={500} pattern="/(?!/).*" className="field" value={editing.linkUrl} onChange={(event) => setEditing({ ...editing, linkUrl: event.target.value })} /></label>
         <label className="form-label">Chữ trên nút<input required maxLength={60} className="field" value={editing.buttonLabel} onChange={(event) => setEditing({ ...editing, buttonLabel: event.target.value })} /></label>
         <label className="form-label">Thứ tự hiển thị<input required type="number" min={0} step={1} className="field" value={editing.sortOrder} onChange={(event) => setEditing({ ...editing, sortOrder: Number(event.target.value) })} /></label>
@@ -897,35 +895,50 @@ export function AdminBanners() {
         <div className="flex gap-3"><button className="btn-primary" disabled={saving || uploading}>{saving ? 'Đang lưu...' : 'Lưu banner'}</button><button type="button" className="btn-outline" onClick={() => setEditing(null)}>Hủy</button></div>
       </form>
     </div>}
+    {editing && imageEditorOpen && <BannerImageEditor imageUrl={editing.imageUrl} initialDesign={editing.editorState}
+      onApply={(imageUrl, editorState) => {
+        setEditing((current) => current ? { ...current, imageUrl, editorState } : current);
+        setImageEditorOpen(false);
+      }}
+      onClose={() => setImageEditorOpen(false)} />}
   </>;
 }
+type InventoryEntry = {
+  product: { id: string; name: string; imageUrl?: string | null };
+  variant: { id: string; sku: string; color: string; size: string; stockQuantity: number };
+};
+
 export function AdminInventory() {
   const client = useQueryClient();
   const [search, setSearch] = useState('');
-  const { data: entries = [] } = useQuery({
+  const { data: entries = [], isPending, error: inventoryError } = useQuery<InventoryEntry[]>({
     queryKey: ['admin-inventory'],
     queryFn: async () => {
       if (!useDbCatalog) return getMockProducts().flatMap((product) =>
-        product.variants.map((variant) => ({ product: { ...product, imageUrl: product.images.find((image) => image.isPrimary)?.url ?? product.images[0]?.url }, variant })));
+        product.variants.map((variant) => ({ product: { id: product.id, name: product.name,
+          imageUrl: product.images.find((image) => image.isPrimary)?.url ?? product.images[0]?.url }, variant })));
       const { data } = await httpClient.get<{ data: Array<{
-        id: string; name: string; sku: string; color: string; size: string;
+        id: string; productId: string; name: string; sku: string; color: string; size: string;
         stockQuantity: number; reservedQuantity: number; imageUrl: string | null;
       }> }>('/admin/inventory');
-      return data.data.map((row) => ({ product: { name: row.name, imageUrl: row.imageUrl }, variant: row }));
+      return data.data.map((row) => ({ product: { id: row.productId, name: row.name, imageUrl: row.imageUrl }, variant: row }));
     },
   });
-  const filteredEntries = entries
-    .filter(({ product, variant }) =>
-      `${product.name} ${variant.sku}`.toLowerCase().includes(search.toLowerCase()),
-    );
-  const adjust = async ({ product, variant }: {
-    product: { id?: string; name: string };
-    variant: { id: string; sku: string; stockQuantity: number };
-  }) => {
+  const groups = new Map<string, typeof entries>();
+  for (const entry of entries) {
+    const items = groups.get(entry.product.id) ?? [];
+    items.push(entry);
+    groups.set(entry.product.id, items);
+  }
+  const filteredGroups = [...groups.values()].filter((items) => items.some(({ product, variant }) =>
+    `${product.name} ${variant.sku}`.toLowerCase().includes(search.trim().toLowerCase())));
+  const adjust = async ({ product, variant }: InventoryEntry) => {
     const input = window.prompt(`Số lượng mới cho ${variant.sku}`, String(variant.stockQuantity));
     if (input === null) return;
     const value = Number(input);
-    if (!Number.isInteger(value) || value < 0) return window.alert('Nhập số nguyên không âm.');
+    if (!input.trim() || !Number.isSafeInteger(value) || value < 0 || value > 2147483647) {
+      return window.alert('Nhập số nguyên từ 0 đến 2.147.483.647.');
+    }
     if (useDbCatalog) {
       try {
         await httpClient.patch(`/admin/inventory/${variant.id}`, { stockQuantity: value });
@@ -935,7 +948,7 @@ export function AdminInventory() {
       return;
     }
     const updated = getMockProducts().map((item) =>
-      item.id === ('id' in product ? product.id : '')
+      item.id === product.id
         ? {
             ...item,
             variants: item.variants.map((entry) =>
@@ -962,25 +975,32 @@ export function AdminInventory() {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <div className="overflow-x-auto max-h-[650px]">
+        <div className="max-h-[650px] space-y-2 overflow-auto">
+          {filteredGroups.map((items) => {
+            const { product } = items[0];
+            return <details key={product.id} className="border">
+              <summary className="cursor-pointer bg-slate-50 px-4 py-3 hover:text-brand">
+                <span className="ml-2 inline-flex items-center gap-3 align-middle">
+                  <img src={product.imageUrl || '/images/product-placeholder.svg'} alt=""
+                    onError={showProductPlaceholder} className="h-12 w-10 rounded object-cover" />
+                  <span><strong>{product.name}</strong><span className="block text-xs text-slate-600">
+                    {items.length} biến thể · Tồn kho {items.reduce((sum, item) => sum + item.variant.stockQuantity, 0)}
+                  </span></span>
+                </span>
+              </summary>
           <table className="data-table">
             <thead>
               <tr>
-                <th>Ảnh</th>
                 <th>SKU</th>
-                <th>Sản phẩm</th>
                 <th>Màu / Size</th>
                 <th>Tồn kho</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
-              {filteredEntries.map(({ product, variant }) => (
+              {items.map(({ product, variant }) => (
                 <tr key={variant.id}>
-                  <td><img src={product.imageUrl || '/images/product-placeholder.svg'} alt={product.name}
-                    onError={showProductPlaceholder} className="w-12 h-14 object-cover rounded border" /></td>
                   <td>{variant.sku}</td>
-                  <td>{product.name}</td>
                   <td>
                     {variant.color} / {variant.size}
                   </td>
@@ -998,6 +1018,11 @@ export function AdminInventory() {
               ))}
             </tbody>
           </table>
+            </details>;
+          })}
+          {inventoryError && <ErrorState error={inventoryError} />}
+          {isPending && <p className="text-sm text-slate-600">Đang tải tồn kho…</p>}
+          {!isPending && !inventoryError && !filteredGroups.length && <p className="text-sm text-slate-600">Không có sản phẩm phù hợp.</p>}
         </div>
       </div>
     </>
@@ -1347,10 +1372,7 @@ export function AdminOrderDetail({ orderIdOverride, onClose }: { orderIdOverride
 }
 export { AdminKnowledgeManager as AdminKnowledge } from './AdminKnowledgeManager';
 export function AdminReports() {
-  const { data: orders = [] } = useQuery({
-    queryKey: ['admin-orders'],
-    queryFn: () => orderService.list(),
-  });
+  const report = usePeriodReport();
   const statuses: OrderStatus[] = [
     'PENDING',
     'CONFIRMED',
@@ -1366,33 +1388,32 @@ export function AdminReports() {
         eyebrow="REPORTS"
         description="Tổng hợp tình hình đơn hàng và doanh thu."
       />
+      {report.picker}
+      {report.error && <ErrorState error={report.error} />}
+      {report.isPending && <p role="status" className="mb-4 text-sm text-slate-600">Đang tải báo cáo…</p>}
       <div className="grid md:grid-cols-2 gap-5">
         <div className="panel">
           <h2 className="font-bold mb-4">Đơn theo trạng thái</h2>
           {statuses.map((status) => (
             <div key={status} className="flex justify-between border-b py-3 text-sm">
               <span>{formatOrderStatus(status)}</span>
-              <strong>{orders.filter((item) => item.status === status).length}</strong>
+              <strong>{report.count(status)}</strong>
             </div>
           ))}
         </div>
         <div className="panel">
           <h2 className="font-bold mb-4">Tổng quan</h2>
           <p className="text-sm mb-3">
-            Tổng số đơn: <strong>{orders.length}</strong>
+            Tổng số đơn: <strong>{report.total}</strong>
           </p>
           <p className="text-sm mb-3">
             Đơn hoàn tất:{' '}
-            <strong>{orders.filter((item) => item.status === 'DELIVERED').length}</strong>
+            <strong>{report.count('DELIVERED')}</strong>
           </p>
           <p className="text-sm">
             Doanh thu đơn đã giao:{' '}
             <strong className="text-brand">
-              {formatCurrency(
-                orders
-                  .filter((item) => item.status === 'DELIVERED')
-                  .reduce((sum, item) => sum + item.totalAmount, 0),
-              )}
+              {formatCurrency(report.revenue)}
             </strong>
           </p>
         </div>
@@ -1401,9 +1422,26 @@ export function AdminReports() {
   );
 }
 export function AdminUsers() {
+  const client = useQueryClient();
+  const [localStatuses, setLocalStatuses] = useState(() => readLocal<Record<string, User['status']>>('fashionhub_user_status', {}));
   const users = useQuery({
     queryKey: ['admin-users'], enabled: useDbAuth,
     queryFn: async () => (await httpClient.get<{data: typeof demoUsers}>('/admin/users')).data.data,
+  });
+  const updateStatus = useMutation({
+    mutationFn: async ({ id, status }: Pick<User, 'id' | 'status'>) => {
+      if (useDbAuth) await httpClient.patch(`/admin/users/${id}/status`, { status });
+      else {
+        const updated = { ...readLocal<Record<string, User['status']>>('fashionhub_user_status', {}), [id]: status };
+        writeLocal('fashionhub_user_status', updated);
+        setLocalStatuses(updated);
+      }
+    },
+    onSuccess: (_, change) => {
+      client.setQueryData<User[]>(['admin-users'], (items) =>
+        items?.map((item) => item.id === change.id ? { ...item, status: change.status } : item));
+      void client.invalidateQueries({ queryKey: ['admin-users'] });
+    },
   });
   return (
     <>
@@ -1412,6 +1450,7 @@ export function AdminUsers() {
         eyebrow="ADMIN"
         description="Xem các tài khoản trong cửa hàng."
       />
+      {updateStatus.error && <ErrorState error={updateStatus.error} />}
       {users.error ? (<ErrorState error={users.error} />) : useDbAuth && users.isPending ? (
         <p>Đang tải tài khoản…</p>
       ) : (
@@ -1423,17 +1462,27 @@ export function AdminUsers() {
                 <th>Email</th>
                 <th>Vai trò</th>
                 <th>Trạng thái</th>
+                <th>Thao tác</th>
               </tr>
             </thead>
             <tbody>
-              {(useDbAuth ? users.data ?? [] : demoUsers).map((user) => (
+              {(useDbAuth ? users.data ?? [] : demoUsers).map((user) => {
+                const status = useDbAuth ? user.status : localStatuses[user.id] ?? user.status;
+                return (
                 <tr key={user.id}>
                   <td>{user.fullName}</td>
                   <td>{user.email}</td>
                   <td>{user.role}</td>
-                  <td>{user.status}</td>
+                  <td><Badge tone={status === 'LOCKED' ? 'danger' : 'success'}>
+                    {status === 'LOCKED' ? 'Đã khóa' : 'Đang hoạt động'}
+                  </Badge></td>
+                  <td>{user.role === 'USER' && <button type="button" className="btn-outline !px-3 !py-2 !text-xs"
+                    disabled={updateStatus.isPending} onClick={() => {
+                      if (status === 'ACTIVE' && !window.confirm(`Khóa tài khoản ${user.fullName}?`)) return;
+                      updateStatus.mutate({ id: user.id, status: status === 'LOCKED' ? 'ACTIVE' : 'LOCKED' });
+                    }}>{status === 'LOCKED' ? 'Mở khóa' : 'Khóa tài khoản'}</button>}</td>
                 </tr>
-              ))}
+              ); })}
             </tbody>
           </table>
         </div>

@@ -14,6 +14,9 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -274,6 +277,41 @@ public class OrderResource {
     public Map<String, Object> statistics() {
         return Api.ok(Sql.one(database,
                 "SELECT count(*) AS total_orders,count(*) FILTER (WHERE status='DELIVERED') AS delivered_orders,coalesce(sum(total_amount) FILTER (WHERE status='DELIVERED'),0) AS delivered_value,coalesce(sum(total_amount) FILTER (WHERE payment_status='PAID'),0) AS collected_amount FROM orders"));
+    }
+
+    @GET @Path("/admin/statistics/period")
+    @RolesAllowed("ADMIN")
+    public Map<String, Object> periodStatistics(@QueryParam("from") String from,
+            @QueryParam("to") String to, @QueryParam("bucket") String bucket) {
+        LocalDate start = reportDate(from);
+        LocalDate end = reportDate(to);
+        Api.require(end.isAfter(start) && !end.isAfter(start.plusDays(366))
+                && ("hour".equals(bucket) || "day".equals(bucket) || "month".equals(bucket)),
+                400, "INVALID_REPORT_PERIOD", "Khoảng thời gian báo cáo không hợp lệ");
+        ZoneId zone = ZoneId.of("Asia/Ho_Chi_Minh");
+        var after = start.atStartOfDay(zone).toOffsetDateTime();
+        var before = end.atStartOfDay(zone).toOffsetDateTime();
+        String range = " WHERE created_at>=? AND created_at<? ";
+        var totals = Sql.list(database, "SELECT status,count(*) AS count,coalesce(sum(total_amount),0) AS value FROM orders"
+                + range + "GROUP BY status", after, before);
+        var chart = Sql.list(database, """
+                SELECT to_char(date_trunc(?, created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'), 'YYYY-MM-DD"T"HH24:MI') AS bucket,
+                       COALESCE(sum(total_amount) FILTER (WHERE status='DELIVERED'),0) AS revenue
+                FROM orders
+                """ + range + "GROUP BY 1 ORDER BY 1", bucket, after, before);
+        var recent = Sql.list(database, """
+                SELECT id,order_code,status,payment_status,payment_method,total_amount FROM orders
+                """ + range + "ORDER BY created_at DESC,id LIMIT 5", after, before);
+        return Api.ok(Map.of("totals", totals, "chart", chart, "recent", recent));
+    }
+
+    private static LocalDate reportDate(String value) {
+        try {
+            if (value != null && value.matches("\\d{4}-\\d{2}-\\d{2}")) return LocalDate.parse(value);
+        } catch (DateTimeParseException ignored) {
+            // Invalid dates use the same public error response as missing dates.
+        }
+        throw Api.error(400, "INVALID_REPORT_PERIOD", "Ngày báo cáo phải là ngày hợp lệ");
     }
 
     @PATCH @Path("/admin/orders/{id}/payment/collected")

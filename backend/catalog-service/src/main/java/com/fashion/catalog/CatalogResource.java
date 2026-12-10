@@ -2,7 +2,11 @@ package com.fashion.catalog;
 
 import com.fashion.common.Api;
 import com.fashion.common.Sql;
+import io.quarkus.runtime.StartupEvent;
+import io.quarkus.scheduler.Scheduled;
 import jakarta.annotation.security.RolesAllowed;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
@@ -18,6 +22,7 @@ import javax.sql.DataSource;
 import org.eclipse.microprofile.jwt.JsonWebToken;
 
 @Path("/api/v1")
+@ApplicationScoped
 @Consumes(MediaType.APPLICATION_JSON)
 @Produces(MediaType.APPLICATION_JSON)
 public class CatalogResource {
@@ -32,9 +37,11 @@ public class CatalogResource {
     @Inject JsonWebToken jwt;
     @Inject AiIndexNotifier aiIndex;
     @Inject PublicCatalogCache readCache;
+    private volatile List<Map<String, Object>> featuredSnapshot;
 
     public record CategoryInput(String name, String slug, String description,
             String imageUrl, UUID parentId, Boolean isActive) {}
+    public record FeaturedCategoriesInput(List<UUID> categoryIds) {}
     public record ImageInput(String url, String alt, Boolean isPrimary) {}
     public record VariantImageInput(String url, String alt, Boolean isPrimary) {}
     public record VariantInput(UUID id, String sku, String color, String colorCode,
@@ -50,6 +57,106 @@ public class CatalogResource {
                 "WITH RECURSIVE visible AS (SELECT id,parent_id,name,slug,description,image_url,is_active FROM categories WHERE parent_id IS NULL AND is_active=true "
                 + "UNION ALL SELECT c.id,c.parent_id,c.name,c.slug,c.description,c.image_url,c.is_active FROM categories c JOIN visible v ON c.parent_id=v.id WHERE c.is_active=true) "
                 + "SELECT id,parent_id,name,slug,description,image_url,is_active FROM visible ORDER BY name")));
+    }
+
+    @GET @Path("/categories/featured")
+    public Map<String, Object> featuredCategories() {
+        List<Map<String, Object>> snapshot = featuredSnapshot;
+        return Api.ok(snapshot != null ? snapshot : initializeFeatured());
+    }
+
+    private synchronized List<Map<String, Object>> initializeFeatured() {
+        return featuredSnapshot != null ? featuredSnapshot : refreshFeatured();
+    }
+
+    void warmFeaturedRanking(@Observes StartupEvent event) {
+        try {
+            initializeFeatured();
+        } catch (RuntimeException error) {
+            org.jboss.logging.Logger.getLogger(CatalogResource.class).warn("Could not warm featured categories", error);
+        }
+    }
+
+    @Scheduled(every = "12h", delayed = "12h", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    void updateFeaturedRanking() {
+        refreshFeatured();
+    }
+
+    @POST @Path("/admin/categories/featured/refresh")
+    @RolesAllowed("ADMIN")
+    public Map<String, Object> refreshFeaturedRanking() {
+        return Api.ok(refreshFeatured());
+    }
+
+    private synchronized List<Map<String, Object>> refreshFeatured() {
+        featuredSnapshot = List.copyOf(Sql.list(database, """
+                WITH RECURSIVE visible AS (
+                    SELECT id,parent_id,name,slug,image_url FROM categories WHERE parent_id IS NULL AND is_active
+                    UNION ALL
+                    SELECT c.id,c.parent_id,c.name,c.slug,c.image_url FROM categories c
+                    JOIN visible v ON c.parent_id=v.id WHERE c.is_active
+                ), descendants(category_id, descendant_id) AS (
+                    SELECT id,id FROM visible WHERE parent_id IS NOT NULL
+                    UNION ALL
+                    SELECT d.category_id,c.id FROM descendants d JOIN visible c ON c.parent_id=d.descendant_id
+                ), sales AS (
+                    SELECT p.id,p.category_id,p.created_at, %s AS sold
+                    FROM products p JOIN visible v ON v.id=p.category_id WHERE p.status='ACTIVE'
+                ), ranked AS (
+                    SELECT c.id,c.name,c.slug,c.image_url,
+                           array_position(settings.category_ids,c.id) AS position,
+                           COALESCE(sum(s.sold),0) AS sold_count
+                    FROM visible c JOIN descendants d ON d.category_id=c.id
+                    CROSS JOIN featured_category_settings settings
+                    LEFT JOIN sales s ON s.category_id=d.descendant_id
+                    GROUP BY c.id,c.name,c.slug,c.image_url,settings.category_ids
+                    HAVING count(s.id)>0 OR array_position(settings.category_ids,c.id) IS NOT NULL
+                    ORDER BY position NULLS LAST,sold_count DESC,c.name,c.id LIMIT 6
+                )
+                SELECT r.id,r.name,r.slug,COALESCE(NULLIF(r.image_url,''),photo.url) AS image_url,r.sold_count
+                FROM ranked r LEFT JOIN LATERAL (
+                    SELECT i.url FROM descendants d JOIN sales s ON s.category_id=d.descendant_id
+                    JOIN product_images i ON i.product_id=s.id WHERE d.category_id=r.id
+                    ORDER BY s.sold DESC,s.created_at DESC,s.id,i.is_primary DESC,i.sort_order,i.id LIMIT 1
+                ) photo ON true
+                ORDER BY r.position NULLS LAST,r.sold_count DESC,r.name,r.id
+                """.formatted(SOLD_QUANTITY)));
+        return featuredSnapshot;
+    }
+
+    @GET @Path("/admin/categories/featured")
+    @RolesAllowed("ADMIN")
+    public Map<String, Object> featuredCategorySettings() {
+        List<String> ids = Sql.list(database, """
+                SELECT pinned.id FROM featured_category_settings s
+                CROSS JOIN LATERAL unnest(s.category_ids) WITH ORDINALITY pinned(id,position)
+                JOIN categories c ON c.id=pinned.id
+                WHERE c.parent_id IS NOT NULL AND c.id IN (%s)
+                ORDER BY pinned.position
+                """.formatted(VISIBLE_CATEGORY_IDS)).stream().map(row -> row.get("id").toString()).toList();
+        return Api.ok(ids);
+    }
+
+    @PUT @Path("/admin/categories/featured")
+    @RolesAllowed("ADMIN")
+    public Map<String, Object> saveFeaturedCategories(FeaturedCategoriesInput input) {
+        Api.require(input != null && input.categoryIds() != null && input.categoryIds().size() <= 6
+                && !input.categoryIds().contains(null)
+                && input.categoryIds().stream().distinct().count() == input.categoryIds().size(),
+                400, "INVALID_FEATURED_CATEGORIES", "Chọn tối đa 6 danh mục con khác nhau");
+        String ids = String.join(",", input.categoryIds().stream().map(UUID::toString).toList());
+        int updated = Sql.update(database, """
+                UPDATE featured_category_settings SET category_ids=string_to_array(?, ',')::uuid[]
+                WHERE id AND NOT EXISTS (
+                    SELECT 1 FROM unnest(string_to_array(?, ',')::uuid[]) AS candidate(id)
+                    WHERE candidate.id NOT IN (
+                        SELECT c.id FROM categories c WHERE c.parent_id IS NOT NULL AND c.id IN (%s)
+                    )
+                )
+                """.formatted(VISIBLE_CATEGORY_IDS), ids, ids);
+        Api.require(updated == 1, 400, "INVALID_FEATURED_CATEGORY", "Chỉ chọn được danh mục con đang hiển thị");
+        refreshFeatured();
+        return Api.ok(input.categoryIds());
     }
 
     @GET @Path("/admin/categories")
@@ -69,6 +176,7 @@ public class CatalogResource {
                 id, input.parentId(), input.name(), input.slug(), input.description(),
                 input.imageUrl(), input.isActive() == null || input.isActive());
         readCache.invalidate(PublicCatalogCache.CATEGORIES, PublicCatalogCache.HOME_CATEGORIES);
+        refreshFeatured();
         aiIndex.productChanged();
         return Api.ok(category(id));
     }
@@ -85,6 +193,7 @@ public class CatalogResource {
                 input.isActive() == null || input.isActive(), id) == 1,
                 404, "NOT_FOUND", "Không tìm thấy danh mục");
         readCache.invalidate(PublicCatalogCache.CATEGORIES, PublicCatalogCache.HOME_CATEGORIES);
+        refreshFeatured();
         aiIndex.productChanged();
         return Api.ok(category(id));
     }
@@ -99,6 +208,7 @@ public class CatalogResource {
         Api.require(Sql.update(database, "DELETE FROM categories WHERE id=?", id) == 1,
                 404, "NOT_FOUND", "Không tìm thấy danh mục");
         readCache.invalidate(PublicCatalogCache.CATEGORIES, PublicCatalogCache.HOME_CATEGORIES);
+        refreshFeatured();
         aiIndex.productChanged();
         return Api.ok(Map.of());
     }

@@ -20,6 +20,7 @@ import {
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { categoryService, productService } from '../../services/catalog';
+import { featuredCategoryService } from '../../services/featuredCategories';
 import { categories as seedCategories } from '../../mocks/catalog';
 import { bannerService } from '../../services/banners';
 import { homeCategoryService } from '../../services/homeCategories';
@@ -480,11 +481,14 @@ export function HomePage() {
     staleTime: PUBLIC_METADATA_STALE_MS,
     gcTime: PUBLIC_METADATA_GC_MS,
   });
+  const { data: featuredCategories = [] } = useQuery({
+    queryKey: ['featured-categories'],
+    queryFn: featuredCategoryService.list,
+  });
 
   const newest = useHomeSelection('new');
   const popular = useHomeSelection('popular');
   const { data: sale = [] } = useHomeSelection('sale');
-  const rootCategories = categories.filter((item) => item.isActive && !item.parentId);
 
   return (
     <div className="pb-16">
@@ -532,31 +536,13 @@ export function HomePage() {
         {/* Department Categories Grid */}
         <SectionHeading
           title="DANH MỤC NỔI BẬT"
-          subtitle="Khám phá các sản phẩm thiết yếu theo phân loại"
+          subtitle="Khám phá các nhóm sản phẩm được mua nhiều"
           href="/products"
           linkText="XEM TẤT CẢ DANH MỤC"
         />
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4 mb-16">
-          {rootCategories.map((item) => {
-            const descendantIds = new Set([item.id]);
-            let changed = true;
-            while (changed) {
-              changed = false;
-              for (const category of categories) {
-                if (
-                  category.parentId &&
-                  descendantIds.has(category.parentId) &&
-                  !descendantIds.has(category.id)
-                ) {
-                  descendantIds.add(category.id);
-                  changed = true;
-                }
-              }
-            }
-            const sampleProduct = newest.data?.find((product) =>
-              descendantIds.has(product.categoryId),
-            );
-            const image = item.imageUrl || sampleProduct?.images[0]?.url;
+          {featuredCategories.map((item) => {
+            const image = item.imageUrl;
 
             return (
               <Link

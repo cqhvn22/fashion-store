@@ -29,6 +29,16 @@ public class UserResource {
     public record Address(String recipientName, String phone, String province,
             String district, String ward, String detail, Boolean isDefault) {}
 
+    @GET @Path("/session")
+    public Map<String, Object> session() {
+        Map<String, Object> account = Sql.one(database, "SELECT status,session_version FROM users WHERE id=?", userId());
+        Object version = jwt.getClaim("sessionVersion");
+        Api.require(account != null && "ACTIVE".equals(account.get("status"))
+                && account.get("sessionVersion").toString().equals(version == null ? "0" : version.toString()),
+                401, "INVALID_SESSION", "Phiên đăng nhập không còn hiệu lực");
+        return Api.ok(Map.of());
+    }
+
     @GET
     public Map<String, Object> me() {
         return Api.ok(Sql.one(database,
