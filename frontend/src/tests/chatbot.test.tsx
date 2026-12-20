@@ -105,6 +105,38 @@ describe('Chat dùng API AI', () => {
     expect(screen.getByRole('link', { name: /Áo Nỉ Basic Vải Xốp Loose L.3.7795/i })).toBeInTheDocument();
   });
 
+  it('liên kết cả ảnh và tên khi AI trả tiêu đề không đánh số hoặc có dấu Markdown', () => {
+    const a = 'Áo Nỉ Hình Thêu To Loose L.3.7775';
+    const b = 'Áo Sơ Mi Cộc Loose L.3.4929';
+    const { container } = render(<MemoryRouter><FormattedChatMessage
+      content={'**[' + a + '] [SP1]**  \n- Giá bán: 269.000 đ\n[' + b + ']_ [SP2]\n- Giá bán: 229.000 đ'}
+      sources={[
+        { documentId: 'b', title: b, url: '/products/4929', imageUrl: '/4929.jpg', citation: 'SP2' },
+        { documentId: 'a', title: a, url: '/products/7775', imageUrl: '/7775.jpg', citation: 'SP1' },
+      ]}
+    /></MemoryRouter>);
+    for (const [name, code] of [[a, '7775'], [b, '4929']]) {
+      const link = screen.getByText(name).closest('a');
+      expect(link).toHaveAttribute('href', '/products/' + code);
+      const img = screen.getByRole('img', { name });
+      expect(img.closest('a')).toBe(link);
+      expect(img).toHaveAttribute('src', '/' + code + '.jpg');
+    }
+    expect(container.textContent).not.toMatch(/[\[\]*_]|SP\d/);
+    expect(screen.getByText('269.000 đ')).toBeInTheDocument();
+    expect(screen.getByText('229.000 đ')).toBeInTheDocument();
+  });
+
+  it('giữ mô tả và không tạo liên kết sai khi chỉ trùng mã nguồn', () => {
+    render(<MemoryRouter><FormattedChatMessage
+      content={'Áo Polo phối với quần jeans.\n1. [Áo khác] [SP1]\nÁo Polo'}
+      sources={[{ documentId: 'a', title: 'Áo Polo', url: '/products/polo', citation: 'SP1' }]}
+    /></MemoryRouter>);
+    expect(screen.getByText('Áo Polo phối với quần jeans.')).toBeInTheDocument();
+    expect(screen.getByText('1. Áo khác')).toBeInTheDocument();
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+  });
+
   it('gắn ảnh vào tên sản phẩm trong ngoặc vuông và ẩn mã nguồn sản phẩm khỏi câu trả lời', () => {
     const { container } = render(<MemoryRouter><FormattedChatMessage
       content={'Có ba mẫu áo [SP1, SP2, SP3].\n1. [Áo Polo Regular L.4.3467] [SP3]\n- Giá bán: 199.000 đ\n- Điểm nổi bật: Dễ phối đồ (SP1, SP2, SP3) [SP3](/products/polo)'}

@@ -50,19 +50,20 @@ const numberedLine = /^(?:#{1,6}\s*)?(\d+)[.)]\s+(.*)$/;
 
 function productOnHeading(line: string, sources: ChatSource[] = []) {
   const numbered = line.trim().match(numberedLine);
-  const item = numbered?.[2] ?? line.trim().match(/^[-*•]\s+(.*)$/)?.[1];
-  if (!item) return undefined;
+  const item = numbered?.[2] ?? line.trim().replace(/^(?:#{1,6}|[-*•])\s+/, '');
   const candidates = sources.filter(source => source.url?.startsWith('/products/'));
   const title = withoutCitations(item)
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/[*_\[\]]/g, '').normalize('NFC').trim().toLocaleLowerCase('vi');
   const named = candidates
     .filter(source => {
       const name = source.title.normalize('NFC').trim().toLocaleLowerCase('vi');
-      return title === name || /^[\s:–—(]/.test(title.slice(name.length)) && title.startsWith(name);
+      if (title === name || title === name + ':') return true;
+      // A sentence beginning with a product name must retain its description.
+      return title.startsWith(name) && /^\s*(?:[:–—-]\s*)?(?:giá (?:bán|từ):?\s*)?\d[\d.,]*\s*(?:đ|₫|vnđ|vnd)$/.test(title.slice(name.length));
     })
     .sort((a, b) => b.title.length - a.title.length)[0];
-  const citation = numbered && item.match(/\bSP\d+\b/i)?.[0]?.toUpperCase();
-  return named ?? candidates.find(source => citation && source.citation === citation);
+  return named;
 }
 
 export function FormattedChatMessage({ content, sources }: { content: string; sources?: ChatSource[] }) {
@@ -71,7 +72,8 @@ export function FormattedChatMessage({ content, sources }: { content: string; so
 
   for (let i = 0; i < lines.length; i++) {
     const rawLine = lines[i].trim();
-    const trimmed = withoutCitations(rawLine);
+    const trimmed = withoutCitations(rawLine)
+      .replace(/^((?:\d+[.)]\s+)?)(?:\*{1,2}|_+)?\[([^\]]+)\]\s*[*_]*$/, '$1$2');
     const source = productOnHeading(rawLine, sources);
 
     if (!trimmed) {
@@ -92,14 +94,14 @@ export function FormattedChatMessage({ content, sources }: { content: string; so
         const hasPrice = /^[-*\s]*(?:giá bán|giá từ|giá)[*\s]*:/i.test(lines[i + 1]?.trim() ?? '');
         const number = rawLine.match(numberedLine)?.[1];
         nodes.push(
-          <Link key={i} to={source.url} className="my-2 flex items-center gap-2.5 border rounded-lg bg-white p-2 hover:border-brand">
+          <Link key={i} to={source.url} className="group my-2 flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-2 transition hover:border-brand focus-visible:outline-brand">
             {source.imageUrl && (
-              <img className="size-12 shrink-0 rounded object-cover" src={source.imageUrl} alt={source.title}
+              <img className="h-20 w-16 shrink-0 rounded-md bg-slate-50 object-contain" src={source.imageUrl} alt={source.title}
                 onError={showProductPlaceholder} />
             )}
             <div className="min-w-0">
               <p className="text-sm">
-                {number && `${number}. `}<strong>{source.title}</strong>
+                {number && `${number}. `}<strong className="break-words text-slate-900 group-hover:text-brand group-hover:underline">{source.title}</strong>
               </p>
               {price && !hasPrice && <p className="text-xs text-brand">{price}</p>}
             </div>
