@@ -3,6 +3,7 @@ package com.fashion.auth;
 import com.fashion.common.Api;
 import com.fashion.common.Sql;
 import io.quarkus.elytron.security.common.BcryptUtil;
+import io.quarkus.scheduler.Scheduled;
 import io.smallrye.jwt.build.Jwt;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
@@ -12,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Locale;
@@ -36,6 +38,8 @@ public class AuthResource {
     public record Register(String fullName, String email, String phone, String password, Boolean newsletter) {}
     public record Login(String email, String password) {}
     public record Refresh(String refreshToken) {}
+    public record QrApproval(String approvalToken) {}
+    public record QrClaim(String claimToken) {}
 
     @POST @Path("/register")
     public Map<String, Object> register(Register request) throws java.sql.SQLException {
@@ -78,18 +82,82 @@ public class AuthResource {
             Api.require(row != null && "ACTIVE".equals(row.get("status"))
                     && BcryptUtil.matches(request.password(), (String) row.get("passwordHash")),
                     401, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng");
-            UUID id = (UUID) row.get("id");
-            String refresh = randomToken();
-            Sql.update(connection, "INSERT INTO refresh_tokens(id,user_id,token_hash) VALUES (?,?,?)",
-                    UUID.randomUUID(), id, hash(refresh));
+            Map<String, Object> session = createSession(connection, row);
             connection.commit();
-            String access = accessToken(id, row);
-            row.remove("passwordHash");
-            row.remove("sessionVersion");
-            return Api.ok(Map.of("user", row, "accessToken", access, "refreshToken", refresh));
+            return Api.ok(session);
         } catch (java.sql.SQLException error) {
             throw new IllegalStateException("Login failed", error);
         }
+    }
+
+    @POST @Path("/qr/start")
+    public Map<String, Object> startQr() {
+        String claim = randomToken();
+        String approval = randomToken();
+        Sql.update(database, "INSERT INTO qr_login_challenges(claim_hash,approval_hash) VALUES (?,?)",
+                hash(claim), hash(approval));
+        return Api.ok(Map.of("claimToken", claim, "approvalToken", approval));
+    }
+
+    @POST @Path("/qr/approve")
+    @RolesAllowed({"USER", "ADMIN"})
+    public Map<String, Object> approveQr(QrApproval request) throws SQLException {
+        Api.require(request != null && validQrToken(request.approvalToken()), 400,
+                "INVALID_QR", "Mã QR không hợp lệ.");
+        UUID userId = UUID.fromString(jwt.getSubject());
+        try (Connection connection = database.getConnection()) {
+            connection.setAutoCommit(false);
+            var account = Sql.one(connection, "SELECT status,session_version FROM users WHERE id=? FOR SHARE", userId);
+            Object version = jwt.getClaim("sessionVersion");
+            Api.require(account != null && "ACTIVE".equals(account.get("status"))
+                    && account.get("sessionVersion").toString().equals(version == null ? "0" : version.toString()),
+                    401, "INVALID_TOKEN", "Phiên trên điện thoại đã hết hạn. Vui lòng đăng nhập lại.");
+            int approved = Sql.update(connection, """
+                    UPDATE qr_login_challenges
+                    SET approved_user_id=?, approved_session_version=?
+                    WHERE approval_hash=? AND approved_user_id IS NULL AND expires_at>clock_timestamp()
+                    """, userId, account.get("sessionVersion"), hash(request.approvalToken()));
+            Api.require(approved == 1, 409, "QR_UNAVAILABLE", "Mã QR đã hết hạn hoặc đã được xác nhận.");
+            connection.commit();
+            return Api.ok(Map.of("status", "approved"));
+        }
+    }
+
+    @POST @Path("/qr/claim")
+    public Map<String, Object> claimQr(QrClaim request) throws SQLException {
+        Api.require(request != null && validQrToken(request.claimToken()), 400, "INVALID_QR", "Mã QR không hợp lệ.");
+        String claimHash = hash(request.claimToken());
+        try (Connection connection = database.getConnection()) {
+            connection.setAutoCommit(false);
+            var challenge = Sql.one(connection, """
+                    SELECT approved_user_id,approved_session_version FROM qr_login_challenges
+                    WHERE claim_hash=? AND expires_at>clock_timestamp() FOR UPDATE
+                    """, claimHash);
+            if (challenge == null) return Api.ok(Map.of("status", "expired"));
+            if (challenge.get("approvedUserId") == null) return Api.ok(Map.of("status", "pending"));
+            var account = Sql.one(connection, """
+                    SELECT id,email,full_name,phone,avatar_url,role,status,created_at,session_version
+                    FROM users WHERE id=? AND status='ACTIVE' AND session_version=? FOR SHARE
+                    """, challenge.get("approvedUserId"), challenge.get("approvedSessionVersion"));
+            int consumed = Sql.update(connection,
+                    "DELETE FROM qr_login_challenges WHERE claim_hash=? AND expires_at>clock_timestamp()", claimHash);
+            if (consumed == 0 || account == null) {
+                connection.commit();
+                return Api.ok(Map.of("status", "expired"));
+            }
+            Map<String, Object> session = createSession(connection, account);
+            connection.commit();
+            return Api.ok(Map.of("status", "approved", "session", session));
+        }
+    }
+
+    @Scheduled(every = "5m")
+    void removeExpiredQrChallenges() {
+        Sql.update(database, "DELETE FROM qr_login_challenges WHERE expires_at<=now()");
+    }
+
+    private static boolean validQrToken(String token) {
+        return token != null && token.matches("[A-Za-z0-9_-]{43}");
     }
 
     @POST @Path("/refresh")
@@ -129,6 +197,17 @@ public class AuthResource {
                     hash(request.refreshToken()), UUID.fromString(jwt.getSubject()));
         }
         return Api.ok(Map.of());
+    }
+
+    private Map<String, Object> createSession(Connection connection, Map<String, Object> account) throws SQLException {
+        UUID id = (UUID) account.get("id");
+        String refresh = randomToken();
+        Sql.update(connection, "INSERT INTO refresh_tokens(id,user_id,token_hash) VALUES (?,?,?)",
+                UUID.randomUUID(), id, hash(refresh));
+        String access = accessToken(id, account);
+        account.remove("passwordHash");
+        account.remove("sessionVersion");
+        return Map.of("user", account, "accessToken", access, "refreshToken", refresh);
     }
 
     private String accessToken(UUID id, Map<String, Object> account) {

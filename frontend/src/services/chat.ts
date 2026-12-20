@@ -9,6 +9,11 @@ const conversationKey = 'fashionhub_conversations';
 interface ProductKnowledgeStatus {
   catalog?: { total: number; indexed: number; deleted: number } | null;
   documents?: Record<string, number>;
+  active_documents?: number;
+  knowledge_vectors?: number;
+  product_vectors?: number;
+  last_index?: string | null;
+  failed?: number;
   last_sync?: string | null;
   started_at?: string | null;
   running?: boolean;
@@ -82,7 +87,7 @@ export const chatService = {
     const { data } = await httpClient.post<{ data: ChatMessage }>(
       endpoints.chat,
       { message: prompt, conversationId },
-      { timeout: 90000 },
+      { timeout: 130000 },
     );
     if (!data?.data?.content) {
       throw new Error('Trợ lý chưa nhận được câu trả lời. Vui lòng thử lại.');

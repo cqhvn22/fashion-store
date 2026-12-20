@@ -21,7 +21,7 @@ describe('Chat dùng API AI', () => {
     const answer = await chatService.send('1.7m 58kg', 'conversation-1');
     expect(post).toHaveBeenCalledWith('/chat',
       { message: '1.7m 58kg', conversationId: 'conversation-1' },
-      { timeout: 90000 });
+      { timeout: 130000 });
     expect(answer.content).toContain('size L [TL1]');
     expect(answer.answerOrigin).toBe('MODEL');
   });
@@ -39,7 +39,7 @@ describe('Chat dùng API AI', () => {
     await chatService.send('Có cửa hàng gần tôi không?', 'conversation-1');
     expect(post).toHaveBeenCalledWith('/chat',
       { message: 'Có cửa hàng gần tôi không?', conversationId: 'conversation-1' },
-      { timeout: 90000 });
+      { timeout: 130000 });
   });
 
   it('giữ hội thoại khi đóng và mở lại widget', async () => {

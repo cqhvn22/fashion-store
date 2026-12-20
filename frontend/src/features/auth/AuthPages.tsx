@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Eye, EyeOff, Gift, Sparkles, Truck } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { useAuthStore, type PendingRegistration } from '../../stores/authStore';
 import { httpClient, hasAccessToken, useDbAuth } from '../../services/httpClient';
 import { endpoints } from '../../services/endpoints';
 import { PageHeading } from '../../components/common';
+import { QrLogin } from './QrLogin';
 
 const loginSchema = z.object({
   email: z.email('Email không hợp lệ'),
@@ -42,6 +43,8 @@ export function LoginPage() {
   const login = useAuthStore((state) => state.login);
   const navigate = useNavigate();
   const location = useLocation();
+  const returnTo = (location.state as { from?: string } | null)?.from ?? '/';
+  const showQr = useDbAuth && !returnTo.startsWith('/login/qr#');
   const loginMessage: unknown = location.state?.message;
   const [visible, setVisible] = useState(false);
   const [serverError, setServerError] = useState('');
@@ -69,7 +72,7 @@ export function LoginPage() {
       {typeof loginMessage === 'string' && (
         <p role="status" className="mb-4 rounded bg-emerald-50 p-3 text-sm text-emerald-800">{loginMessage}</p>
       )}
-      <div className="grid md:grid-cols-2 gap-10 lg:gap-14 pt-2">
+      <div className={showQr ? "grid gap-6 pt-2 md:grid-cols-2 md:gap-10 lg:gap-14" : "mx-auto max-w-md pt-2"}>
         {/* Left Column: Login Form */}
         <div className="panel space-y-6">
           <div className="pb-3 border-b border-[#eee]">
@@ -91,7 +94,7 @@ export function LoginPage() {
               }
               try {
                 await login(values.email, values.password);
-                navigate((location.state as { from?: string } | null)?.from ?? '/');
+                navigate(returnTo);
               } catch (error) {
                 setServerError(error instanceof Error ? error.message : 'Đăng nhập thất bại.');
               }
@@ -151,6 +154,12 @@ export function LoginPage() {
             </button>
           </form>
 
+          <div className="border-t border-slate-200 pt-5">
+            <Link to="/register" className="btn-outline block w-full text-center text-sm">
+              Tạo tài khoản mới
+            </Link>
+          </div>
+
           {!useDbAuth && (
             <div className="bg-[#f8f8f8] border border-[#e5e5e5] p-4 text-xs mt-6 text-[#555] space-y-1">
               <strong className="block text-ink uppercase tracking-wider mb-1 font-bold">
@@ -163,58 +172,7 @@ export function LoginPage() {
           )}
         </div>
 
-        {/* Right Column: New Customer Registration Benefits */}
-        <div className="panel bg-[#fafafa] border border-[#e5e5e5] flex flex-col justify-between">
-          <div>
-            <div className="pb-3 border-b border-[#eee] mb-5">
-              <h2 className="text-base font-extrabold uppercase tracking-wider text-ink">
-                KHÁCH HÀNG MỚI
-              </h2>
-              <p className="text-xs text-[#767676] mt-1">
-                Tạo tài khoản FashionHub hoàn toàn miễn phí.
-              </p>
-            </div>
-
-            <p className="text-xs text-[#555] leading-relaxed mb-6">
-              Đăng ký thành viên để tận hưởng trọn vẹn những ưu đãi độc quyền dành riêng cho bạn:
-            </p>
-
-            <ul className="space-y-4 text-xs text-[#444] mb-8">
-              <li className="flex items-start gap-3">
-                <Gift className="text-brand shrink-0 mt-0.5" size={18} />
-                <div>
-                  <strong className="block font-bold text-ink">Phiếu giảm giá 100.000₫ chào mừng</strong>
-                  <span className="text-[#666]">Áp dụng ngay cho đơn hàng đầu tiên của bạn.</span>
-                </div>
-              </li>
-              <li className="flex items-start gap-3">
-                <Truck className="text-brand shrink-0 mt-0.5" size={18} />
-                <div>
-                  <strong className="block font-bold text-ink">Giao hàng miễn phí</strong>
-                  <span className="text-[#666]">Miễn phí vận chuyển cho mọi đơn hàng từ 499.000₫.</span>
-                </div>
-              </li>
-              <li className="flex items-start gap-3">
-                <Sparkles className="text-brand shrink-0 mt-0.5" size={18} />
-                <div>
-                  <strong className="block font-bold text-ink">Ưu đãi & sự kiện độc quyền</strong>
-                  <span className="text-[#666]">Nhận thông báo sớm nhất về các đợt giảm giá giới hạn.</span>
-                </div>
-              </li>
-              <li className="flex items-start gap-3">
-                <Check className="text-brand shrink-0 mt-0.5" size={18} />
-                <div>
-                  <strong className="block font-bold text-ink">Theo dõi & đổi trả dễ dàng</strong>
-                  <span className="text-[#666]">Xem lịch sử mua sắm và đổi trả trong 7 ngày tại cửa hàng.</span>
-                </div>
-              </li>
-            </ul>
-          </div>
-
-          <Link to="/register" className="btn-secondary w-full py-4 text-center text-sm block">
-            TẠO TÀI KHOẢN MỚI
-          </Link>
-        </div>
+        {showQr && <QrLogin returnTo={returnTo} />}
       </div>
     </div>
   );

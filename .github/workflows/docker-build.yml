@@ -1,8 +1,12 @@
 name: docker-build
-on: [push, pull_request]
+on: workflow_call
+permissions:
+  contents: read
 jobs:
   images:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose -f infrastructure/docker/compose.yaml build
+      - shell: pwsh
+        run: ./scripts/setup.ps1
+      - run: docker compose --env-file .env -f infrastructure/docker/compose.yaml build

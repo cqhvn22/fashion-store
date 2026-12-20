@@ -26,7 +26,10 @@ from app.services.inventory import (extract_product_ref_index, is_inventory_inqu
                                     resolve_product_for_inventory, query_live_inventory)
 from app.core.settings import PRODUCT_SYNC_SECONDS, AI_PROVIDER, AI_CHAT_MODEL, ORDER_SERVICE_URL, INTERNAL_API_KEY
 
+from app.metrics import instrument
+
 app = FastAPI(title="Fashion AI Service")
+instrument(app)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -69,7 +72,7 @@ async def startup() -> None:
     global _sync_task
     _sync_task = asyncio.create_task(sync_loop())
     global _policy_task
-    _policy_task = asyncio.create_task(asyncio.to_thread(index_missing_policies))
+    _policy_task = asyncio.create_task(knowledge_loop())
 
 
 @app.on_event("shutdown")
@@ -78,6 +81,15 @@ async def shutdown() -> None:
         _sync_task.cancel()
     if _policy_task:
         _policy_task.cancel()
+
+
+async def knowledge_loop() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(index_missing_policies)
+        except Exception:
+            logger.exception("Knowledge retry failed")
+        await asyncio.sleep(max(60, PRODUCT_SYNC_SECONDS))
 
 
 async def sync_loop() -> None:
@@ -112,7 +124,15 @@ def health() -> dict[str, str]:
 def index_status(_: dict = Depends(admin_user)):
     with connection() as db:
         rows = db.execute("SELECT source,count(*) AS total FROM product_documents GROUP BY source").fetchall()
-    return ok({**sync_status, "documents": {row["source"]: row["total"] for row in rows}})
+        counts = db.execute("""
+            SELECT (SELECT count(*) FROM product_documents WHERE cardinality(embedding)>0) AS product_vectors,
+                   (SELECT count(*) FROM knowledge_documents WHERE is_active) AS active_documents,
+                   (SELECT count(*) FROM knowledge_documents WHERE is_active AND status='FAILED') AS failed,
+                   (SELECT max(indexed_at) FROM knowledge_documents WHERE is_active) AS last_index,
+                   (SELECT count(*) FROM knowledge_chunks c JOIN knowledge_documents d ON c.document_id=d.id
+                    WHERE d.is_active AND d.status='INDEXED' AND cardinality(c.embedding)>0) AS knowledge_vectors
+        """).fetchone()
+    return ok({**sync_status, "documents": {row["source"]: row["total"] for row in rows}, **counts})
 
 
 @app.post("/api/v1/admin/ai/reindex", status_code=202)
@@ -464,7 +484,8 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
             customer_context=customer_context,
         )
     elif is_off_topic_query:
-        response_text = generate_ai_chat(raw_text, history, [], [], is_off_topic=True, customer_context=customer_context)
+        response_text = "Mình chưa có căn cứ để trả lời câu hỏi này. Bạn có thể hỏi về sản phẩm hoặc chính sách của FashionHub."
+        answer_origin = "NO_RESULTS"
     elif is_inventory and inv_target_product:
         item = query_live_inventory(inv_target_product, raw_text)
         if item is None:
@@ -522,8 +543,8 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
     else:
         knowledge_matches = [] if is_greeting else retrieve(search_query, limit=3)
         matches = [{**row, "kind": "knowledge"} for row in knowledge_matches]
-        if is_policy and not knowledge_matches:
-            response_text = "Mình chưa tìm thấy chính sách phù hợp trong tài liệu đang sử dụng. Vui lòng liên hệ cửa hàng để xác nhận."
+        if not is_greeting and not knowledge_matches:
+            response_text = "Mình chưa tìm thấy thông tin phù hợp trong tài liệu đang sử dụng. Vui lòng liên hệ cửa hàng để xác nhận."
             answer_origin = "NO_RESULTS"
         else:
             response_text = generate_ai_chat(

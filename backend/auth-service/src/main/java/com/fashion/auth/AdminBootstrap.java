@@ -14,10 +14,12 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 @ApplicationScoped
 public class AdminBootstrap {
     @Inject DataSource database;
-    @ConfigProperty(name = "auth.admin.email", defaultValue = "") String email;
-    @ConfigProperty(name = "auth.admin.password", defaultValue = "") String password;
+    @ConfigProperty(name = "auth.admin.email", defaultValue = "") java.util.Optional<String> adminEmail;
+    @ConfigProperty(name = "auth.admin.password", defaultValue = "") java.util.Optional<String> adminPassword;
 
     void initialize(@Observes StartupEvent ignored) {
+        String email = adminEmail.orElse("");
+        String password = adminPassword.orElse("");
         if (email.isBlank() || password.isBlank()) return;
         if (password.length() < 12) {
             throw new IllegalStateException("ADMIN_PASSWORD must have at least 12 characters");

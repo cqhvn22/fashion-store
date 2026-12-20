@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { MainLayout, AdminLayout } from '../components/layout';
 import { HomePage, CatalogPage, ProductDetailPage } from '../features/catalog/CatalogPages';
 import { LoginPage, RegisterPage, VerifyEmailPage, ForgotPasswordPage } from '../features/auth/AuthPages';
+import { QrApprovalPage } from '../features/auth/QrLogin';
 import { CartPage, CheckoutPage, PaymentReturnPage, SuccessPage } from '../features/checkout/CheckoutPages';
 import {
   AddressesPage,
@@ -104,6 +105,7 @@ export function App() {
         <Route path="/payment/success" element={<ProtectedRoute><PaymentReturnPage /></ProtectedRoute>} />
         <Route path="/payment/cancel" element={<ProtectedRoute><PaymentReturnPage cancelled /></ProtectedRoute>} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/login/qr" element={<QrApprovalPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />

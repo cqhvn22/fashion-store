@@ -225,6 +225,9 @@ def seed_default_policies() -> None:
                 (old_return, new_return, UUID("00000000-0000-0000-0000-000000000001"), f"%{old_return}%"),
             )
             for item in DEFAULT_POLICIES:
+                if not db.execute("INSERT INTO policy_seed_history(id) VALUES (%s) "
+                                  "ON CONFLICT DO NOTHING RETURNING id", (item["id"],)).fetchone():
+                    continue
                 db.execute(
                     "INSERT INTO knowledge_documents (id, title, content, status) "
                     "VALUES (%s, %s, %s, 'INDEXED') "
@@ -232,22 +235,20 @@ def seed_default_policies() -> None:
                     (item["id"], item["title"], item["content"])
                 )
     except Exception:
-        pass
+        logger.exception("Unable to seed policies")
 
 
 def index_missing_policies() -> None:
-    ids = [item["id"] for item in DEFAULT_POLICIES]
     with connection() as db:
         rows = db.execute(
-            "SELECT d.id,d.content FROM knowledge_documents d "
-            "WHERE d.status='PENDING' OR (d.id=ANY(%s) AND (d.status<>'INDEXED' OR NOT EXISTS "
-            "(SELECT 1 FROM knowledge_chunks c WHERE c.document_id=d.id AND c.embedding_model=%s)))",
-            (ids, EMBEDDING_INDEX_ID),
+            "SELECT d.id,d.title,d.content,d.status FROM knowledge_documents d "
+            "WHERE d.is_active AND (d.status IN ('PENDING','FAILED') OR NOT EXISTS "
+            "(SELECT 1 FROM knowledge_chunks c WHERE c.document_id=d.id AND c.embedding_model=%s))",
+            (EMBEDDING_INDEX_ID,),
         ).fetchall()
     for row in rows:
-        with connection() as db:
-            db.execute("UPDATE knowledge_documents SET status='PENDING',last_error=NULL WHERE id=%s",
-                       (row["id"],))
+        if row["status"] == "INDEXED" and response_rule(row["title"], row["content"]):
+            continue
         index_document(row["id"], row["content"])
 
 
@@ -280,6 +281,8 @@ def retrieve(question: str, limit: int = 4) -> list[dict]:
                 title_terms = set(re.findall(r"\w+", normalize_search(row["title"])))
                 body_terms = set(re.findall(r"\w+", normalize_search(row["content"])))
                 lexical = (len(terms & title_terms) + 0.5 * len(terms & (body_terms - title_terms))) / max(1, len(terms))
+                if not terms.intersection(title_terms | body_terms) and score < 0.65:
+                    continue
                 score = max(score * 0.85 + lexical * 0.15, lexical * 0.85) if query_vector else lexical
                 if score > 0.2:
                     url, img = resolve_source_meta(row["title"])

@@ -200,7 +200,7 @@ class GeneratedAnswer:
 
 
 def call_openrouter(
-    model: str = "nvidia/nemotron-3-ultra-550b-a55b:free",
+    model: str = "openrouter/free",
     system_prompt: str = SYSTEM_PROMPT,
     messages: list[dict] | None = None,
     system_instruction: str = "",
@@ -333,7 +333,7 @@ def generate_ai_chat(
     messages.append({"role": "user", "content": user_payload})
 
     if AI_PROVIDER == "openrouter":
-        target_model = AI_CHAT_MODEL or "nvidia/nemotron-3-ultra-550b-a55b:free"
+        target_model = AI_CHAT_MODEL or "openrouter/free"
         openrouter_reply = call_openrouter(
             model=target_model,
             system_prompt=SYSTEM_PROMPT,

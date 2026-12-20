@@ -1,0 +1,31 @@
+name: FashionHub
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  backend:
+    uses: ./.github/workflows/backend-ci.yml
+  frontend:
+    uses: ./.github/workflows/frontend-ci.yml
+  ai:
+    uses: ./.github/workflows/ai-ci.yml
+  images:
+    uses: ./.github/workflows/docker-build.yml
+  deploy:
+    needs: [backend, frontend, ai, images]
+    if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name == (vars.DEPLOY_BRANCH || 'main') && vars.ENABLE_LOCAL_CD == 'true'
+    runs-on: [self-hosted, Windows, X64, fashionhub]
+    concurrency: fashionhub-desktop
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - shell: pwsh
+        env:
+          FASHION_ENV: ${{ vars.FASHION_ENV }}
+          FASHION_STATE: ${{ vars.FASHION_STATE }}
+        run: |
+          if (!$env:FASHION_ENV -or !$env:FASHION_STATE) { throw 'Configure paths outside checkout' }
+          ./scripts/deploy.ps1 -CI

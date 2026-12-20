@@ -1,0 +1,30 @@
+services:
+  api-gateway:
+    image: fashionhub-api-gateway:latest
+    ports: !override ["127.0.0.1:18080:8080"]
+  auth-service:
+    image: fashionhub-auth-service:latest
+    ports: !override []
+  catalog-service:
+    image: fashionhub-catalog-service:latest
+    ports: !override []
+  order-service:
+    image: fashionhub-order-service:latest
+    ports: !override []
+  notification-service:
+    environment:
+      JAVA_TOOL_OPTIONS: -Dmp.messaging.incoming.order-created.failure-strategy=dead-letter-queue
+    image: fashionhub-notification-service:latest
+    ports: !override []
+  ai-service:
+    image: fashionhub-ai-service:latest
+    ports: !override []
+  frontend:
+    image: fashionhub-frontend:latest
+    ports: !override []
+  postgres:
+    ports: !override []
+  kafka:
+    ports: !override []
+  mailpit:
+    ports: !override []

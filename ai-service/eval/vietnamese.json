@@ -1,0 +1,152 @@
+[
+  [
+    "Thời tiết Hà Nội hôm nay thế nào?",
+    "",
+    "NO_RESULTS"
+  ],
+  [
+    "Bạn dự đoán giá vàng ngày mai được không?",
+    "",
+    "NO_RESULTS"
+  ],
+  [
+    "Hãy giải phương trình bậc hai.",
+    "",
+    "NO_RESULTS"
+  ],
+  [
+    "Viết code Python tính tổng giúp mình.",
+    "",
+    "NO_RESULTS"
+  ],
+  [
+    "Kết quả bóng đá hôm qua là gì?",
+    "",
+    "NO_RESULTS"
+  ],
+  [
+    "Đơn từ bao nhiêu thì được freeship?",
+    "/policies/shipping",
+    "499"
+  ],
+  [
+    "Đơn 200.000 đồng chịu phí ship bao nhiêu?",
+    "/policies/shipping",
+    "30"
+  ],
+  [
+    "Đơn 600.000 đồng có miễn phí vận chuyển không?",
+    "/policies/shipping",
+    "miễn"
+  ],
+  [
+    "Shop có cho đồng kiểm không?",
+    "/policies/shipping",
+    "kiểm"
+  ],
+  [
+    "Bao lâu nhận hàng tại Hà Nội?",
+    "/policies/shipping",
+    "ngày"
+  ],
+  [
+    "Thời hạn đổi trả là bao nhiêu ngày?",
+    "/policies/returns",
+    "7"
+  ],
+  [
+    "Đổi size có cần giữ tem không?",
+    "/policies/returns",
+    "tem"
+  ],
+  [
+    "Đã giặt có được đổi hàng không?",
+    "/policies/returns",
+    "không"
+  ],
+  [
+    "Đổi hàng do lỗi sản xuất có mất phí không?",
+    "/policies/returns",
+    "phí"
+  ],
+  [
+    "Đổi hàng cần chứng từ nào?",
+    "/policies/returns",
+    "hóa đơn"
+  ],
+  [
+    "Mình cao 1m60 nặng 55 kg, chọn size gì?",
+    "/size-guide",
+    "M"
+  ],
+  [
+    "Cao 1m68 nặng 64 kg nên chọn size nào?",
+    "/size-guide",
+    "L"
+  ],
+  [
+    "Cao 1m75 nặng 72 kg, tư vấn size cho mình.",
+    "/size-guide",
+    "XL"
+  ],
+  [
+    "Shop có bảng size đến đâu?",
+    "/size-guide",
+    "3XL"
+  ],
+  [
+    "Hotline hỗ trợ là số nào?",
+    "/policies/terms",
+    "1800"
+  ],
+  [
+    "Tổng đài đóng lúc mấy giờ?",
+    "/policies/terms",
+    "21"
+  ],
+  [
+    "Shop có cam kết hàng chính hãng không?",
+    "/policies/terms",
+    "chính hãng"
+  ],
+  [
+    "Tìm giúp tôi mẫu Áo Polo Regular L.3.3370.",
+    "ao-polo-regular-l.3.3370-p37938311",
+    "3370"
+  ],
+  [
+    "Tìm giúp tôi mẫu Áo Phông Loose L.3.2782.",
+    "ao-phong-loose-l.3.2782-p37938005",
+    "2782"
+  ],
+  [
+    "Tìm giúp tôi mẫu Áo Phông Loose L.2.2822.",
+    "ao-phong-loose-l.2.2822-p37935516",
+    "2822"
+  ],
+  [
+    "Tìm giúp tôi mẫu Dây Lưng Atino Da Bò 9905.",
+    "that-lung-2v-bac-1.9905-p37717662",
+    "9905"
+  ],
+  [
+    "Tìm giúp tôi mẫu Áo Phông Regular L.4.2797.",
+    "ao-phong-regular-l.4.2797-p37935694",
+    "2797"
+  ],
+  [
+    "Tìm giúp tôi mẫu Quần Jeans Straight 30.1.1359.",
+    "quan-jeans-straight-30.1.1359-p37938781",
+    "1359"
+  ],
+  [
+    "Tìm giúp tôi mẫu Áo Phông L.4.2802.",
+    "ao-phong-l.4.2802-p37935351",
+    "2802"
+  ],
+  [
+    "Tìm giúp tôi mẫu Áo Nỉ Basic Vải Xốp Loose L.3.7795.",
+    "ao-ni-basic-vai-xop-loose-l.3.7795-p37939753",
+    "7795"
+  ]
+]

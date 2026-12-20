@@ -54,6 +54,6 @@ def store_location_question(message: str) -> bool:
     store = any(term in query for term in ("cửa hàng", "shop", "showroom", "chi nhánh"))
     location = any(term in query for term in (
         "hệ thống", "gần", "ở đâu", "địa chỉ", "vị trí", "bản đồ", "chỉ đường",
-        "mở cửa", "đến", "mua trực tiếp", "google map",
+        "mở cửa", "đến shop", "đến cửa hàng", "mua trực tiếp", "google map",
     ))
     return store and location

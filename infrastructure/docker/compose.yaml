@@ -45,6 +45,7 @@ services:
   api-gateway:
     build: {context: ../../backend, dockerfile: api-gateway/Dockerfile}
     environment:
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
       AUTH_SERVICE_URL: http://auth-service:8081
       CATALOG_SERVICE_URL: http://catalog-service:8082
       ORDER_SERVICE_URL: http://order-service:8083
@@ -68,6 +69,7 @@ services:
       RESEND_REQUESTS_PER_SECOND: ${RESEND_REQUESTS_PER_SECOND:-2}
       REGISTRATION_MAILPIT_ENABLED: ${REGISTRATION_MAILPIT_ENABLED:-false}
       MAIL_PUBLIC_URL: ${MAIL_PUBLIC_URL:-http://localhost:3000}
+      JWT_TTL_SECONDS: ${JWT_TTL_SECONDS:-900}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY}
@@ -144,7 +146,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-${AI_API_KEY:-}}
       AI_API_BASE_URL: ${AI_API_BASE_URL:-https://openrouter.ai/api/v1}
       AI_EMBEDDING_MODEL: ${AI_EMBEDDING_MODEL:-qwen3-embedding:0.6b}
-      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-nvidia/nemotron-3-ultra-550b-a55b:free}
+      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-openrouter/free}
     depends_on:
       postgres: {condition: service_healthy}
       catalog-service: {condition: service_started}

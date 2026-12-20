@@ -56,6 +56,7 @@ export interface ProductVariant {
   basePrice?: number;
   compareAtPrice?: number | null;
   stockQuantity: number;
+  lowStock?: boolean;
   imageUrl?: string;
   images?: ProductImage[];
   isActive?: boolean;

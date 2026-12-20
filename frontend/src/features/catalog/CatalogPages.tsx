@@ -1609,7 +1609,7 @@ export function ProductDetailPage() {
               <>
                 <span className="w-2 h-2 rounded-full bg-emerald-600" />
                 <span className="text-emerald-700 font-semibold">
-                  {variant.stockQuantity > 5
+                  {variant.lowStock ? <strong className="text-amber-700">Sắp hết hàng · Chỉ còn {variant.stockQuantity} sản phẩm</strong> : variant.stockQuantity > 5
                     ? 'Còn hàng'
                     : `Chỉ còn lại ${variant.stockQuantity} sản phẩm`}
                 </span>

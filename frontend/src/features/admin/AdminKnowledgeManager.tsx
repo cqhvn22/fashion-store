@@ -111,6 +111,13 @@ export function AdminKnowledgeManager() {
           <div className="rounded-xl bg-slate-50 p-4"><p className="text-sm text-slate-500">Cập nhật gần nhất</p>
             <strong className="text-sm">{product?.last_sync ? formatDate(product.last_sync) : 'Chưa cập nhật'}</strong></div>
         </div>}
+      {product?.active_documents != null && <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-600">
+        <span>{product.active_documents} tài liệu đang bật</span>
+        <span>{product.knowledge_vectors} vector tài liệu</span>
+        <span>{product.product_vectors} vector sản phẩm</span>
+        <span className={product.failed ? 'text-red-700' : ''}>{product.failed} tài liệu lỗi</span>
+        {product.last_index && <span>Lập chỉ mục tài liệu gần nhất · {formatDate(product.last_index)}</span>}
+      </div>}
       {product?.error && <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="alert">
         Chưa cập nhật được sản phẩm: {product.error}</p>}
       {refreshing && <p className="mt-3 text-sm text-slate-600" role="status">Đang đối chiếu thay đổi và cập nhật thông tin sản phẩm…</p>}

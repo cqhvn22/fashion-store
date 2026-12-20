@@ -1,6 +1,9 @@
 export const endpoints = {
   auth: {
     login: '/auth/login',
+    startQr: '/auth/qr/start',
+    approveQr: '/auth/qr/approve',
+    claimQr: '/auth/qr/claim',
     register: '/auth/register',
     verifyEmail: '/auth/verify-email',
     resendVerification: '/auth/resend-verification',

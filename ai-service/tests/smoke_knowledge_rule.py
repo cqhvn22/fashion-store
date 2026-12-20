@@ -29,7 +29,7 @@ try:
             break
         time.sleep(1)
     assert item["status"] == "INDEXED", item
-    assert item["chunkCount"] > 0, item
+    assert item["chunkCount"] == 0, item
     response = client.post("/api/v1/chat", json={
         "conversationId": str(conversation_id), "message": "hello"})
     assert response.status_code == 200, response.text

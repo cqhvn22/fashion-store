@@ -8,5 +8,8 @@
 **/__pycache__/
 **/*.pyc
 **/*.tsbuildinfo
+output/
+tmp/
+.ops/
 .idea/
 .vscode/

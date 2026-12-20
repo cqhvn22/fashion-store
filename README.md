@@ -1,5 +1,7 @@
 # Fashion Microservices
 
+[Bản bảo vệ và kết quả](docs/IMPLEMENTATION_STATUS.md) · [Cài đặt](docs/INSTALL.md) · [Demo](docs/DEMO.md) · [Kiểm thử](docs/TESTING.md) · [CI/CD](docs/CICD.md) · [Giám sát](docs/MONITORING.md) · [AI/RAG](docs/AI_RAG.md) · [Minh chứng](docs/REPORT_EVIDENCE.md)
+
 Thư mục này là gốc project. Frontend React/Vite hiện có được giữ nguyên.
 Backend gồm các service Quarkus cho xác thực, danh mục, đơn hàng, PayOS và thông báo; AI service dùng FastAPI. Frontend Docker dùng Auth, Catalog và Order service. Chế độ chạy Vite mặc định vẫn dùng dữ liệu demo nếu chưa bật các biến `VITE_USE_DB_*`.
 

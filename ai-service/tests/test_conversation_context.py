@@ -23,6 +23,7 @@ class ConversationContextTests(unittest.TestCase):
         self.assertFalse(catalog_count_question("Tôi muốn mua áo"))
 
     def test_retired_store_lookup_does_not_capture_catalog_questions(self):
+        self.assertFalse(store_location_question("Shop có bảng size đến đâu?"))
         self.assertTrue(store_location_question("Hệ thống cửa hàng ở đâu?"))
         self.assertTrue(store_location_question("Có shop nào gần tôi không?"))
         self.assertFalse(store_location_question("Shop có bao nhiêu sản phẩm?"))

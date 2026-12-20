@@ -10,11 +10,17 @@ export interface PendingRegistration {
   email: string;
   resendAfterSeconds: number;
 }
+export interface AuthSession {
+  user: User;
+  accessToken: string;
+  refreshToken: string;
+}
 interface AuthState {
   user: User | null;
   ready: boolean;
   restoreAuth: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
+  acceptSession: (session: AuthSession) => void;
   register: (input: {
     fullName: string;
     email: string;
@@ -77,12 +83,15 @@ export const useAuthStore = create<AuthState>()(
           set({ user });
           return;
         }
-        const { data } = await httpClient.post<{ data: { user: User; accessToken: string; refreshToken: string } }>(
+        const { data } = await httpClient.post<{ data: AuthSession }>(
           endpoints.auth.login,
           { email, password },
         );
-        saveTokens(data.data.accessToken, data.data.refreshToken);
-        set({ user: data.data.user });
+        get().acceptSession(data.data);
+      },
+      acceptSession: ({ accessToken, refreshToken, user }) => {
+        saveTokens(accessToken, refreshToken);
+        set({ user });
       },
       register: async (input) => {
         if (!useDbAuth) {

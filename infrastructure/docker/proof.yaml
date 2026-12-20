@@ -1,0 +1,24 @@
+name: fashionproof
+services:
+  proofdb:
+    image: postgres:17-alpine
+    tmpfs: [/var/lib/postgresql/data]
+    environment:
+      POSTGRES_USER: proof
+      POSTGRES_DB: proof
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U proof -d proof"]
+      interval: 2s
+      retries: 25
+  proofcatalog:
+    image: ${PROOF_TAG:?}
+    depends_on:
+      proofdb: {condition: service_healthy}
+    ports: ["127.0.0.1:18082:8082"]
+    environment:
+      DATABASE_URL: jdbc:postgresql://proofdb:5432/proof
+      POSTGRES_USER: proof
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?}
+      JWT_VERIFY_JWK: ${JWT_VERIFY_JWK:?}
