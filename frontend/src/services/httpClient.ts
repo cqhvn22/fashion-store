@@ -64,6 +64,12 @@ httpClient.interceptors.response.use(
         window.dispatchEvent(new Event('fashionhub-auth-expired'));
         return Promise.reject(new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'));
       }
+      if (error.response?.status === 413) {
+        const isImage = /\/(admin|reviews)\/media\/?$/.test(original?.url ?? '');
+        return Promise.reject(new Error(isImage
+          ? 'Ảnh vượt giới hạn tải lên của máy chủ. Vui lòng giảm dung lượng ảnh và thử lại.'
+          : 'Dữ liệu gửi lên quá lớn. Vui lòng giảm dung lượng và thử lại.'));
+      }
       const data = error.response?.data as (Partial<ApiError> & { detail?: string }) | undefined;
       return Promise.reject(
         new Error(
