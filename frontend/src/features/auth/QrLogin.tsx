@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
+import { RefreshCw, Smartphone } from 'lucide-react';
 import { PageHeading } from '../../components/common';
 import { endpoints } from '../../services/endpoints';
 import { hasAccessToken, httpClient, useDbAuth } from '../../services/httpClient';
 import { useAuthStore, type AuthSession } from '../../stores/authStore';
 
 const approvalPath = '/login/qr';
+const QR_TTL_SECONDS = 120;
 type Challenge = { claimToken: string; approvalToken: string };
 type Claim = { status: 'pending' | 'expired' } | { status: 'approved'; session: AuthSession };
 
@@ -14,13 +16,37 @@ function verificationCode(token: string) {
   return token.slice(0, 6).toUpperCase();
 }
 
+function formatCountdown(seconds: number) {
+  const clamped = Math.max(0, seconds);
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 export function QrLogin({ returnTo }: { returnTo: string }) {
   const navigate = useNavigate();
   const acceptSession = useAuthStore((state) => state.acceptSession);
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [generation, setGeneration] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(QR_TTL_SECONDS);
   const [message, setMessage] = useState('');
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+
+  const manualRefresh = useCallback(() => {
+    setChallenge(null);
+    setMessage('');
+    setSecondsLeft(QR_TTL_SECONDS);
+    setGeneration((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!challenge) return;
+    setSecondsLeft(QR_TTL_SECONDS);
+    const interval = window.setInterval(() => {
+      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [challenge]);
 
   useEffect(() => {
     if (loopback) return;
@@ -33,7 +59,8 @@ export function QrLogin({ returnTo }: { returnTo: string }) {
       window.clearTimeout(renewal);
       setChallenge(null);
       setMessage('');
-      setGeneration(n => n + 1);
+      setSecondsLeft(QR_TTL_SECONDS);
+      setGeneration((n) => n + 1);
     }
     async function start() {
       try {
@@ -42,7 +69,7 @@ export function QrLogin({ returnTo }: { returnTo: string }) {
         );
         if (controller.signal.aborted) return;
         setChallenge(data.data);
-        renewal = window.setTimeout(renew, 120_000);
+        renewal = window.setTimeout(renew, QR_TTL_SECONDS * 1000);
         void poll(data.data.claimToken);
       } catch {
         if (controller.signal.aborted) return;
@@ -78,31 +105,99 @@ export function QrLogin({ returnTo }: { returnTo: string }) {
       window.clearTimeout(renewal);
     };
   }, [generation, loopback, acceptSession, navigate, returnTo]);
+
+  const isExpiringSoon = secondsLeft <= 15;
+
   return (
-    <section className="panel flex flex-col bg-[#fafafa]" aria-labelledby="qr-heading">
-      <div className="border-b border-[#eee] pb-3">
+    <section
+      className="panel flex flex-col bg-[#fafafa] border-t-2 border-t-brand"
+      aria-labelledby="qr-heading"
+    >
+      <div className="border-b border-[#e8e8e8] pb-3">
         <h2 id="qr-heading" className="text-base font-extrabold uppercase tracking-wider text-ink">
           Hoặc đăng nhập bằng mã QR
         </h2>
-        <p className="mt-1 text-xs text-[#666]">Dùng camera điện thoại quét mã rồi xác nhận đăng nhập.</p>
+        <p className="mt-1 text-xs text-[#666]">
+          Dùng camera điện thoại quét mã rồi xác nhận đăng nhập.
+        </p>
       </div>
+
       <div className="flex flex-1 flex-col items-center justify-center gap-4 pt-5 text-center">
-      {challenge ? (
-        <div className="space-y-3 text-center">
-          <QRCodeSVG
-            className="mx-auto h-auto max-w-full rounded-lg border border-slate-200 bg-white p-3"
-            value={new URL(`${approvalPath}#${challenge.approvalToken}`, window.location.origin).href}
-            size={200}
-            title="Mã QR đăng nhập FashionHub"
-          />
-          <p className="text-sm">Mã đối chiếu <strong className="font-mono">{verificationCode(challenge.approvalToken)}</strong></p>
-          <p className="text-xs text-slate-600" role="status">Mã QR tự động làm mới sau 2 phút.</p>
-        </div>
-      ) : !loopback && !message && (
-        <p role="status" className="text-sm text-slate-600">Đang tạo mã QR…</p>
-      )}
-      {loopback && <p className="text-xs text-slate-600">Mở FashionHub bằng địa chỉ IP LAN của máy để tạo mã cho điện thoại.</p>}
-      {message && <p className="field-error" role="alert">{message}</p>}
+        {challenge ? (
+          <div className="space-y-4 text-center w-full max-w-[310px]">
+            {/* Clean larger QR code */}
+            <div className="inline-block p-2.5 bg-white border border-[#e5e5e5] shadow-sm">
+              <QRCodeSVG
+                className="mx-auto h-auto max-w-full bg-white block"
+                value={new URL(`${approvalPath}#${challenge.approvalToken}`, window.location.origin).href}
+                size={260}
+                level="M"
+                marginSize={4}
+                title="Mã QR đăng nhập FashionHub"
+              />
+            </div>
+
+            {/* Verification code pill */}
+            <div className="flex items-center justify-center gap-2 text-xs text-[#666]">
+              <span>Mã đối chiếu</span>
+              <strong className="font-mono text-sm text-ink bg-white border border-[#dcdcdc] px-2.5 py-0.5 tracking-[0.2em]">
+                {verificationCode(challenge.approvalToken)}
+              </strong>
+            </div>
+
+            {/* Simple countdown text + manual refresh */}
+            <div className="flex items-center justify-center gap-3 text-sm text-[#555]" role="status">
+              <span>
+                Làm mới trong{' '}
+                <strong
+                  className={`font-mono tabular-nums ${
+                    isExpiringSoon ? 'text-amber-600' : 'text-ink'
+                  }`}
+                >
+                  {formatCountdown(secondsLeft)}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={manualRefresh}
+                className="inline-flex items-center gap-1 text-xs font-bold text-ink hover:text-brand transition-colors"
+              >
+                <RefreshCw size={13} />
+                Làm mới
+              </button>
+            </div>
+
+            {/* Subtle 3-step micro-guide */}
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#e8e8e8] text-[10px] font-semibold uppercase tracking-wide text-[#767676]">
+              <span className="inline-flex items-center gap-1">
+                <Smartphone size={12} className="text-brand" />
+                1. Quét mã
+              </span>
+              <span className="text-[#ccc]">›</span>
+              <span>2. Đối chiếu</span>
+              <span className="text-[#ccc]">›</span>
+              <span>3. Xác nhận</span>
+            </div>
+          </div>
+        ) : (
+          !loopback &&
+          !message && (
+            <div className="space-y-3 py-10" role="status">
+              <div className="w-[260px] h-[260px] mx-auto shimmer-box border border-[#e5e5e5]" />
+              <p className="text-xs text-slate-600">Đang tạo mã QR…</p>
+            </div>
+          )
+        )}
+        {loopback && (
+          <p className="text-xs text-slate-600 max-w-xs leading-relaxed">
+            Mở FashionHub bằng địa chỉ IP LAN của máy để tạo mã cho điện thoại.
+          </p>
+        )}
+        {message && (
+          <p className="field-error" role="alert">
+            {message}
+          </p>
+        )}
       </div>
     </section>
   );

@@ -3,6 +3,10 @@
 @tailwind utilities;
 
 @layer base {
+  html,
+  body {
+    overflow-x: clip;
+  }
   body {
     @apply bg-white text-ink antialiased;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -73,6 +77,28 @@
 @keyframes shimmer {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(100%); }
+}
+
+@keyframes qr-scan-line {
+  0%, 100% {
+    top: 8%;
+    opacity: 0.25;
+  }
+  50% {
+    top: 88%;
+    opacity: 0.85;
+  }
+}
+
+.qr-scan-line {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #e60012, transparent);
+  box-shadow: 0 0 8px rgba(230, 0, 18, 0.45);
+  animation: qr-scan-line 2.8s ease-in-out infinite;
+  pointer-events: none;
 }
 
 @keyframes staggerCard {
@@ -478,18 +504,18 @@
     @apply p-3 border-b border-[#eee];
   }
 
-  /* Chat Widget */
+  /* Chat Widget — matches FashionHub architectural monochrome + brand red system */
   .chat-fab {
-    @apply bg-ink text-white flex items-center gap-2 px-4 py-3 shadow-xl font-bold text-xs uppercase tracking-wider rounded-full transition-all duration-200 hover:bg-brand hover:scale-105 active:scale-95;
+    @apply bg-ink text-white flex items-center justify-center w-12 h-12 shadow-lg rounded-full transition-colors duration-200 hover:bg-brand active:scale-95;
   }
   .chat-panel {
-    @apply bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col w-[min(400px,calc(100vw-32px))] h-[540px] shadow-2xl;
+    @apply bg-white border border-[#e5e5e5] overflow-hidden flex flex-col w-[min(400px,calc(100vw-32px))] h-[min(70dvh,540px)] shadow-2xl;
   }
   .chat-message-user {
-    @apply bg-gradient-to-r from-brand to-red-600 text-white px-4 py-2.5 text-sm ml-8 rounded-2xl rounded-tr-sm shadow-sm leading-relaxed;
+    @apply bg-ink text-white px-4 py-2.5 text-sm ml-10 leading-relaxed;
   }
   .chat-message-bot {
-    @apply bg-slate-50/90 border border-slate-200/80 text-slate-800 px-3.5 py-3 text-sm mr-6 rounded-2xl rounded-tl-sm shadow-sm overflow-hidden break-words max-w-full;
+    @apply bg-[#f7f7f7] border border-[#e5e5e5] text-ink px-3.5 py-3 text-sm mr-6 overflow-hidden break-words max-w-full;
   }
 
   .state-box {
@@ -524,7 +550,8 @@
   .top-loading-bar,
   .page-transition,
   .shimmer-box::after,
-  .card-stagger {
+  .card-stagger,
+  .qr-scan-line {
     animation: none !important;
   }
 }

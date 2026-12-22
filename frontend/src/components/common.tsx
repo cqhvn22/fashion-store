@@ -37,17 +37,17 @@ export function SectionHeading({
   linkText?: string;
 }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6 pb-2 border-b-2 border-ink">
-      <div>
+    <div className="flex flex-wrap sm:flex-nowrap items-end justify-between gap-x-3 gap-y-1.5 mb-5 sm:mb-6 pb-2.5 border-b-2 border-ink">
+      <div className="min-w-0">
         <h2 className="section-title">{title}</h2>
         {subtitle && <p className="text-xs text-[#767676] mt-1">{subtitle}</p>}
       </div>
       {href && (
         <Link
-          className="text-xs font-bold tracking-wider text-ink hover:text-brand flex items-center gap-1 uppercase transition-colors"
+          className="text-[11px] sm:text-xs font-bold tracking-wider text-ink hover:text-brand flex items-center gap-1 uppercase transition-colors whitespace-nowrap shrink-0"
           to={href}
         >
-          {linkText} <ArrowRight size={14} />
+          {linkText} <ArrowRight size={13} className="sm:w-[14px] sm:h-[14px]" />
         </Link>
       )}
     </div>

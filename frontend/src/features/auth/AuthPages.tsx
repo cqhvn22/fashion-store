@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, EyeOff } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, RotateCcw, ShieldCheck, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
@@ -74,7 +74,7 @@ export function LoginPage() {
       )}
       <div className={showQr ? "grid gap-6 pt-2 md:grid-cols-2 md:gap-10 lg:gap-14" : "mx-auto max-w-md pt-2"}>
         {/* Left Column: Login Form */}
-        <div className="panel space-y-6">
+        <div className="panel space-y-6 border-t-2 border-t-ink">
           <div className="pb-3 border-b border-[#eee]">
             <h2 className="text-base font-extrabold uppercase tracking-wider text-ink">
               ĐÃ CÓ TÀI KHOẢN
@@ -149,8 +149,13 @@ export function LoginPage() {
 
             {serverError && <p className="field-error font-medium">{serverError}</p>}
 
-            <button disabled={isSubmitting} className="btn-primary w-full py-4 text-sm mt-2">
-              {isSubmitting ? 'ĐANG ĐĂNG NHẬP...' : 'ĐĂNG NHẬP'}
+            <button disabled={isSubmitting} className="btn-primary group w-full py-4 text-sm mt-2">
+              {isSubmitting ? 'ĐANG ĐĂNG NHẬP...' : (
+                <>
+                  <span>ĐĂNG NHẬP</span>
+                  <ArrowRight size={16} className="transition-transform group-hover:translate-x-0.5" />
+                </>
+              )}
             </button>
           </form>
 
@@ -173,6 +178,22 @@ export function LoginPage() {
         </div>
 
         {showQr && <QrLogin returnTo={returnTo} />}
+      </div>
+
+      {/* Subtle benefits strip matching site style */}
+      <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-[#e8e8e8] pt-6 text-xs text-[#555]">
+        <div className="flex items-center gap-2.5">
+          <ShieldCheck size={17} className="text-brand shrink-0" strokeWidth={1.8} />
+          <span>Mật khẩu mã hóa BCrypt an toàn</span>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <Sparkles size={17} className="text-brand shrink-0" strokeWidth={1.8} />
+          <span>Tích điểm và ưu đãi theo hạng thành viên</span>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <RotateCcw size={17} className="text-brand shrink-0" strokeWidth={1.8} />
+          <span>Theo dõi đơn hàng & đổi trả 7 ngày</span>
+        </div>
       </div>
     </div>
   );

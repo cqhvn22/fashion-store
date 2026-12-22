@@ -59,8 +59,8 @@ def run():
         doc=api('/admin/knowledge',token,dict(title='Nếu user nói '+rule,content='Trả lời là "Xin chào QA"'))['id']
         eventually(lambda: api('/admin/knowledge/'+doc,token)['status']=='INDEXED')
         response=api('/chat',data={'message':rule})
-        assert response['answerOrigin']=='RULE' and response['content']=='Xin chào QA'
-        print('RULE OK')
+        assert response['answerOrigin']=='MODEL' and 'Xin chào QA' in response['content']
+        print('Model with admin guidance OK')
         category=sql('catalog',"SELECT category_id FROM products WHERE slug='demo-cardigan-nu-kem'")
         slug='qa-polo-'+suffix
         variant=dict(sku=slug,color='Kem',size='M',stockQuantity=3,price=199000,isActive=True)

@@ -18,6 +18,15 @@ export function ReviewEditor({ item, existing, onClose }: {
 }) {
   const client = useQueryClient();
   const [rating, setRating] = useState(existing?.rating ?? 0);
+  const [hoverRating, setHoverRating] = useState(0);
+  const ratingLabels: Record<number, string> = {
+    1: 'Tệ',
+    2: 'Không hài lòng',
+    3: 'Bình thường',
+    4: 'Hài lòng',
+    5: 'Tuyệt vời',
+  };
+  const displayRating = hoverRating || rating;
   const [content, setContent] = useState(existing?.content ?? '');
   const [images, setImages] = useState<string[]>(existing?.images ?? []);
   const [uploading, setUploading] = useState(false);
@@ -83,8 +92,43 @@ export function ReviewEditor({ item, existing, onClose }: {
           <p className="text-sm text-slate-600">{review ? 'Đánh giá này đã hết lượt chỉnh sửa hoặc quá thời hạn.' : 'Sản phẩm chưa đủ điều kiện đánh giá hoặc đã hết thời hạn 30 ngày sau khi giao.'}</p>
         ) : <>
           <p className="text-sm font-semibold mb-2">Chất lượng sản phẩm</p>
-          <div className="flex gap-2 mb-5" aria-label="Chọn số sao">
-            {[1, 2, 3, 4, 5].map((star) => <button key={star} type="button" aria-label={`${star} sao`} onClick={() => setRating(star)} className="p-1"><Star size={30} className={star <= rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'} /></button>)}
+          <div className="flex flex-wrap items-center gap-3 mb-5">
+            <div
+              className="flex items-center gap-1"
+              aria-label="Chọn số sao"
+              onMouseLeave={() => setHoverRating(0)}
+            >
+              {[1, 2, 3, 4, 5].map((star) => {
+                const active = star <= displayRating;
+                return (
+                  <button
+                    key={star}
+                    type="button"
+                    aria-label={`${star} sao`}
+                    onMouseEnter={() => setHoverRating(star)}
+                    onFocus={() => setHoverRating(star)}
+                    onBlur={() => setHoverRating(0)}
+                    onClick={() => setRating(star)}
+                    className="p-1 transition-transform duration-150 hover:scale-110 active:scale-95"
+                  >
+                    <Star
+                      size={32}
+                      strokeWidth={1.5}
+                      className={
+                        active
+                          ? 'fill-[#f59e0b] text-[#f59e0b] drop-shadow-sm'
+                          : 'fill-[#e5e5e5] text-[#e5e5e5]'
+                      }
+                    />
+                  </button>
+                );
+              })}
+            </div>
+            {displayRating > 0 && (
+              <span className="text-sm font-semibold text-[#f59e0b]">
+                {ratingLabels[displayRating]}
+              </span>
+            )}
           </div>
           <label htmlFor="review-content" className="text-sm font-semibold block mb-2">Nhận xét của bạn</label>
           <textarea id="review-content" value={content} onChange={(event) => setContent(event.target.value)} maxLength={2000} rows={5} placeholder="Chia sẻ cảm nhận về chất liệu, kích cỡ và trải nghiệm sử dụng..." className="w-full border border-slate-300 p-3 text-sm focus:outline-none focus:border-brand" />

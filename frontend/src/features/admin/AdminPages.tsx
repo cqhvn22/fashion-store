@@ -1339,7 +1339,7 @@ export function AdminOrderDetail({ orderIdOverride, onClose }: { orderIdOverride
             {useDbOrders && order.paymentMethod === 'COD' && order.status === 'DELIVERED' && order.paymentStatus !== 'PAID' &&
               <button className="btn-primary" disabled={collect.isPending} onClick={() => {
                 if (window.confirm('Xác nhận cửa hàng đã nhận đủ tiền COD cho đơn này?')) collect.mutate();
-              }}>Xác nhận đã thu COD</button>}
+              }}>Xác nhận đã thu COD và cộng điểm</button>}
             {collect.error && <p role="alert">{collect.error.message}</p>}
             {order.paymentMethod === 'COD' && <PaymentStatusBadge order={order} />}
             {transitions[order.status].filter(next => order.paymentMethod !== 'PAYOS' || order.paymentStatus === 'PAID' || next === 'CANCELLED').map((status) => (

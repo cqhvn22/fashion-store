@@ -10,22 +10,26 @@ import {
   Boxes,
   ChevronDown,
   ClipboardList,
+  Clock,
   Heart,
   Layers,
   LayoutDashboard,
+  LayoutGrid,
   LogOut,
   Mail,
   Menu,
   Package,
+  QrCode,
   ShoppingBag,
   Sparkles,
   Star,
+  Tag,
   Tags,
   UserRound,
   X,
 } from 'lucide-react';
 import { categoryService, productService } from '../services/catalog';
-import { httpClient } from '../services/httpClient';
+import { httpClient, useDbAuth } from '../services/httpClient';
 import { categories as seedCategories, seedProducts } from '../mocks/catalog';
 import { atinoCategories } from '../data/atinoCatalog';
 import { useAuthStore } from '../stores/authStore';
@@ -268,10 +272,11 @@ export function Header() {
             : 'bg-[#f4f4f4] text-[#444] border-b border-[#eaeaea]'
         }`}
       >
-        <div className="container-shell flex items-center justify-between gap-4 py-1 text-[11px] sm:text-xs">
-          <div className={`flex items-center gap-2 font-semibold tracking-wide truncate ${isTransparent ? 'text-white' : 'text-ink'}`}>
-            <span className="inline-block w-2 h-2 bg-brand rounded-full animate-pulse" />
-            <span>GIAO HÀNG MIỄN PHÍ TOÀN QUỐC CHO MỌI ĐƠN HÀNG TỪ 499.000 Đ</span>
+        <div className="container-shell flex items-center justify-between gap-2 sm:gap-4 py-1 text-[11px] sm:text-xs">
+          <div className={`flex items-center gap-2 font-semibold tracking-wide min-w-0 flex-1 md:flex-none justify-center md:justify-start ${isTransparent ? 'text-white' : 'text-ink'}`}>
+            <span className="inline-block w-1.5 h-1.5 sm:w-2 sm:h-2 bg-brand rounded-full animate-pulse shrink-0" />
+            <span className="truncate sm:hidden">Freeship toàn quốc cho đơn từ 499.000đ</span>
+            <span className="truncate hidden sm:inline">GIAO HÀNG MIỄN PHÍ TOÀN QUỐC CHO MỌI ĐƠN HÀNG TỪ 499.000 Đ</span>
           </div>
           <div className={`hidden md:flex items-center gap-5 font-semibold ${isTransparent ? 'text-white/80' : 'text-[#555]'}`}>
             <Link to="/policies/returns" className="hover:text-brand transition-colors">
@@ -317,7 +322,7 @@ export function Header() {
             id="shop-navigation"
             className={`shop-nav ${
               open
-                ? 'fixed inset-x-0 top-[66px] sm:top-[72px] bottom-0 bg-white z-50 overflow-y-auto p-4 flex flex-col gap-2 shadow-2xl border-t border-slate-200'
+                ? 'fixed inset-x-0 top-[78px] sm:top-[84px] bottom-0 bg-white z-50 overflow-y-auto p-4 pb-24 flex flex-col gap-2 shadow-2xl border-t border-slate-200'
                 : 'hidden'
             } lg:flex lg:static lg:bg-transparent lg:border-none lg:shadow-none lg:p-0 lg:flex-row lg:items-center lg:gap-0.5 xl:gap-1.5`}
           >
@@ -394,9 +399,9 @@ export function Header() {
                       onMouseEnter={() => handleCategoryHover(item.id)}
                       onMouseLeave={() => handleCategoryHover(null, 300)}
                     >
-                      <div className="container-shell py-6 sm:py-8">
+                      <div className="container-shell py-3 sm:py-3.5">
                         {/* Header of the mega menu */}
-                        <div className="flex items-center justify-between pb-4 mb-6 border-b border-slate-100">
+                        <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-slate-100">
                           <div className="flex items-center gap-2.5">
                             <span className="w-2 h-5 bg-brand rounded-full inline-block" />
                             <h3 className="text-sm sm:text-base font-black uppercase tracking-wider text-ink">
@@ -417,8 +422,8 @@ export function Header() {
                           </button>
                         </div>
 
-                        {/* Subcategories Grid with Random Product Images (leaf categories) */}
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-5">
+                        {/* Subcategories Grid with thumbnails */}
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-2 sm:gap-3">
                           {children.map((sub) => {
                             const rawImgUrl =
                               (sub.imageUrl && sub.imageUrl !== '/images/product-placeholder.svg'
@@ -432,9 +437,9 @@ export function Header() {
                                 key={sub.id}
                                 to={`/categories/${sub.slug}`}
                                 onClick={closeMenus}
-                                className="flex flex-col items-center text-center group/cat p-2.5 sm:p-3 rounded-2xl hover:bg-slate-50 hover:shadow-sm transition-all"
+                                className="flex flex-col items-center text-center group/cat p-1.5 rounded-lg border border-transparent hover:border-slate-200 hover:bg-slate-50/80 transition-all"
                               >
-                                <div className="w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24 rounded-2xl bg-[#f7f7f8] flex items-center justify-center p-2 mb-2 shadow-sm border border-slate-100 group-hover/cat:scale-105 group-hover/cat:shadow-md transition-all duration-200 overflow-hidden">
+                                <div className="w-14 h-14 sm:w-[72px] sm:h-[72px] rounded-lg bg-[#f7f7f8] flex items-center justify-center p-1 mb-1.5 border border-slate-100 group-hover/cat:scale-105 transition-transform duration-200 overflow-hidden">
                                   <img
                                     src={imgUrl}
                                     alt=""
@@ -445,7 +450,7 @@ export function Header() {
                                     onError={(e) => showOriginalOrPlaceholder(e, rawImgUrl)}
                                   />
                                 </div>
-                                <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-ink group-hover/cat:text-brand transition-colors text-center line-clamp-2 max-w-[125px]">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-ink group-hover/cat:text-brand transition-colors text-center line-clamp-2 max-w-[120px] leading-snug">
                                   {sub.name}
                                 </span>
                               </Link>
@@ -454,42 +459,44 @@ export function Header() {
                         </div>
 
                         {/* Bottom Feature Bar */}
-                        <div className="border-t border-slate-100 mt-6 sm:mt-8 pt-4 sm:pt-5 flex flex-wrap items-center justify-between gap-4">
-                          <div className="flex flex-wrap items-center gap-3 sm:gap-6 text-xs font-bold uppercase tracking-wider">
+                        <div className="border-t border-slate-100 mt-3 pt-2.5 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex flex-wrap items-center gap-4 sm:gap-5 text-[11px] sm:text-xs font-bold uppercase tracking-wider">
                             <Link
                               to={`/categories/${item.slug}`}
                               onClick={closeMenus}
                               className="text-brand hover:underline inline-flex items-center gap-1.5"
                             >
                               <span>Xem tất cả {item.name}</span>
-                              <ArrowRight size={14} />
+                              <ArrowRight size={13} />
                             </Link>
+                            <span className="hidden sm:inline-block h-3.5 w-px bg-slate-200" aria-hidden="true" />
                             <Link
                               to="/products?sort=newest"
                               onClick={closeMenus}
-                              className="text-slate-600 hover:text-brand inline-flex items-center gap-1.5 transition-colors"
+                              className="text-[#444] hover:text-ink inline-flex items-center gap-1.5 transition-colors"
                             >
-                              <Sparkles size={14} className="text-amber-500" />
+                              <Clock size={14} strokeWidth={1.7} />
                               <span>Hàng mới về</span>
                             </Link>
                             <Link
                               to="/products?filter=sale"
                               onClick={closeMenus}
-                              className="text-slate-600 hover:text-brand inline-flex items-center gap-1.5 transition-colors"
+                              className="text-[#444] hover:text-ink inline-flex items-center gap-1.5 transition-colors"
                             >
-                              <BadgePercent size={14} className="text-brand" />
+                              <Tag size={14} strokeWidth={1.7} />
                               <span>Ưu đãi có hạn</span>
                             </Link>
                             <Link
                               to="/products"
                               onClick={closeMenus}
-                              className="text-slate-600 hover:text-brand inline-flex items-center gap-1.5 transition-colors"
+                              className="text-[#444] hover:text-ink inline-flex items-center gap-1.5 transition-colors"
                             >
+                              <LayoutGrid size={14} strokeWidth={1.7} />
                               <span>Tất cả sản phẩm</span>
                             </Link>
                           </div>
                           <span className="text-[11px] text-slate-400 font-medium">
-                            Bộ sưu tập Atino chính hãng
+                            Essential Collection · FASHION HUB
                           </span>
                         </div>
                       </div>
@@ -529,11 +536,21 @@ export function Header() {
               <Link
                 to="/ai-assistant"
                 onClick={closeMenus}
-                className="header-nav-link text-brand font-bold flex items-center gap-1.5"
+                className="header-nav-link text-ink font-bold flex items-center gap-1.5"
               >
-                <Sparkles size={15} />
-                TRỢ LÝ MUA SẮM AI
+                <Bot size={16} strokeWidth={1.8} />
+                TRỢ LÝ AI
               </Link>
+              {useDbAuth && (
+                <Link
+                  to="/login/qr/scan"
+                  onClick={closeMenus}
+                  className="header-nav-link flex items-center gap-1.5"
+                >
+                  <QrCode size={15} />
+                  QUÉT MÃ QR ĐĂNG NHẬP
+                </Link>
+              )}
               {user?.role === 'ADMIN' && (
                 <NavLink to="/admin" className="header-nav-link text-blue-700" onClick={closeMenus}>
                   QUẢN TRỊ
@@ -578,17 +595,17 @@ export function Header() {
 
         {/* Right: Header Action Icons */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          {/* AI Assistant Pill Link */}
+          {/* AI Assistant Button (subtle monochrome pill matching fashion retail aesthetic) */}
           <Link
             to="/ai-assistant"
             onClick={closeMenus}
-            className={`hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold tracking-wider uppercase transition-colors mr-1 ${
+            className={`hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold tracking-wider uppercase transition-colors mr-1 ${
               isTransparent
-                ? 'text-white bg-white/15 hover:bg-white/25 border border-white/25 backdrop-blur-sm'
-                : 'text-brand bg-red-50 hover:bg-red-100 border border-red-200'
+                ? 'text-white bg-white/15 hover:bg-white/25 border border-white/35 backdrop-blur-sm'
+                : 'text-ink bg-gray-100 hover:bg-gray-200 border border-gray-200 hover:border-gray-300'
             }`}
           >
-            <Sparkles size={13} className="text-amber-400" />
+            <Sparkles size={13} strokeWidth={1.8} />
             <span>Trợ lý AI</span>
           </Link>
 
@@ -651,6 +668,16 @@ export function Header() {
                     >
                       Sổ địa chỉ
                     </Link>
+                    {useDbAuth && (
+                      <Link
+                        to="/login/qr/scan"
+                        onClick={closeMenus}
+                        className="flex items-center gap-1.5 py-1.5 text-xs font-bold uppercase hover:text-brand"
+                      >
+                        <QrCode size={14} />
+                        Quét mã QR đăng nhập
+                      </Link>
+                    )}
                     {user.role === 'ADMIN' && (
                       <Link
                         to="/admin"
@@ -691,6 +718,16 @@ export function Header() {
                     >
                       TẠO TÀI KHOẢN
                     </Link>
+                    {useDbAuth && (
+                      <Link
+                        to="/login/qr/scan"
+                        onClick={closeMenus}
+                        className="flex items-center justify-center gap-1.5 mt-2 pt-2 border-t border-[#eee] text-xs font-bold uppercase text-ink hover:text-brand"
+                      >
+                        <QrCode size={14} />
+                        Quét mã QR
+                      </Link>
+                    )}
                   </>
                 )}
               </div>
@@ -907,25 +944,35 @@ export function MainLayout() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const isFullPageChat = location.pathname === '/ai-assistant';
+
   return (
     <div className="shopfront min-h-screen flex flex-col bg-white">
       {/* Top red progress loading bar */}
       {loading && <div className="top-loading-bar" />}
 
-      <Header />
+      <div className={isFullPageChat ? 'hidden md:block' : ''}>
+        <Header />
+      </div>
 
-      {/* Main content with page transition */}
+      {/* Main content with page transition (skip transform animation on full-page chat so fixed positioning covers viewport cleanly) */}
       <main
         key={location.pathname}
-        className={`flex-1 page-transition ${location.pathname === '/' ? '' : 'pt-20 sm:pt-24'}`}
+        className={`flex-1 ${
+          isFullPageChat
+            ? 'md:pt-24'
+            : `page-transition ${location.pathname === '/' ? '' : 'pt-20 sm:pt-24'}`
+        }`}
       >
         <Outlet />
       </main>
 
-      <Footer />
+      <div className={isFullPageChat ? 'hidden md:block' : ''}>
+        <Footer />
+      </div>
 
       {/* Floating Back-to-Top Button */}
-      {showBackToTop && (
+      {showBackToTop && !isFullPageChat && (
         <button
           type="button"
           onClick={scrollToTop}

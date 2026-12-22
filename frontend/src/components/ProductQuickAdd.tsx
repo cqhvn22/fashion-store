@@ -3,15 +3,20 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useCartStore } from '../stores/cartStore';
 import type { Product, ProductVariant } from '../types/models';
-import { formatCurrency } from '../utils/format';
+import { formatCurrency, cleanProductTitle } from '../utils/format';
 import { getCardImageUrl, showOriginalOrPlaceholder } from '../utils/images';
 
 const addLabel = 'Thêm vào giỏ hàng';
 const limitLabel = 'Đã đạt giới hạn tồn kho';
 
-export function ProductQuickAdd({ product, preferredColor }: {
+export function ProductQuickAdd({
+  product,
+  preferredColor,
+  overlay = false,
+}: {
   product: Product;
   preferredColor: string;
+  overlay?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -48,7 +53,9 @@ export function ProductQuickAdd({ product, preferredColor }: {
         disabled={!available}
         aria-label={available ? `${addLabel} · ${product.name}` : `Hết hàng · ${product.name}`}
         aria-haspopup={available && needsSelection ? 'dialog' : undefined}
-        onClick={() => {
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
           if (needsSelection) {
             setFeedback('');
             setOpen(true);
@@ -56,12 +63,16 @@ export function ProductQuickAdd({ product, preferredColor }: {
             addVariant(variants[0]);
           }
         }}
-        className="mt-3 flex min-h-10 w-full items-center justify-center gap-1.5 border border-[#ccc] px-2 py-2 text-xs font-bold text-ink transition-colors enabled:hover:border-brand enabled:hover:bg-brand-light enabled:hover:text-brand disabled:bg-slate-50 disabled:text-slate-500"
+        className={
+          overlay
+            ? 'flex w-full items-center justify-center gap-1.5 bg-ink/90 hover:bg-brand text-white backdrop-blur-sm px-3 py-2.5 text-[11px] font-bold uppercase tracking-wider transition-all duration-200 disabled:bg-black/45 disabled:text-white/80'
+            : 'mt-3 flex min-h-10 w-full items-center justify-center gap-1.5 border border-[#ccc] px-2 py-2 text-xs font-bold text-ink transition-colors enabled:hover:border-brand enabled:hover:bg-brand-light enabled:hover:text-brand disabled:bg-slate-50 disabled:text-slate-500'
+        }
       >
         {feedback && feedback !== limitLabel
-          ? <Check size={15} className="shrink-0 text-emerald-700" aria-hidden="true" />
-          : <ShoppingBag size={15} className="shrink-0" aria-hidden="true" />}
-        {available ? feedback || addLabel : 'Hết hàng'}
+          ? <Check size={14} className={`shrink-0 ${overlay ? 'text-emerald-300' : 'text-emerald-700'}`} aria-hidden="true" />
+          : <ShoppingBag size={14} className="shrink-0" aria-hidden="true" />}
+        {available ? feedback || (overlay ? 'Thêm nhanh' : addLabel) : 'Hết hàng'}
       </button>
       <span className="sr-only" role="status">{feedback && `${feedback} · ${product.name}`}</span>
       {open && <VariantDialog product={product} variants={variants} preferredColor={preferredColor}
@@ -117,7 +128,7 @@ function VariantDialog({ product, variants, preferredColor, onDismiss, onAdd, tr
           <img src={getCardImageUrl(image)} alt="" onError={(event) => showOriginalOrPlaceholder(event, image)}
             className="h-20 w-16 shrink-0 bg-[#f4f4f4] object-cover" />
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-base font-bold leading-snug">{product.name}</h2>
+            <h2 id={titleId} className="text-base font-bold leading-snug">{cleanProductTitle(product.name)}</h2>
             <p className="mt-1.5 text-base font-black text-brand" aria-live="polite">
               {!selected && product.minPrice !== product.maxPrice && 'Từ '}
               {formatCurrency(selected?.price ?? product.minPrice)}

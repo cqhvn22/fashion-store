@@ -12,7 +12,6 @@ import {
   ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
-  Star,
   Truck,
   X,
   ZoomIn,
@@ -27,7 +26,7 @@ import { homeCategoryService } from '../../services/homeCategories';
 import { useCartStore } from '../../stores/cartStore';
 import { useWishlistStore } from '../../stores/wishlistStore';
 import type { Category, HomeBanner, HomeCategoryShowcase, ProductQuery } from '../../types/models';
-import { formatCurrency } from '../../utils/format';
+import { cleanBrandText, cleanProductTitle, formatCompactCount, formatCurrency, formatPriceParts } from '../../utils/format';
 import { getPaginationItems } from '../../utils/pagination';
 import { getThumbnailUrl, showProductPlaceholder } from '../../utils/images';
 import {
@@ -41,7 +40,7 @@ import { ProductGrid } from '../../components/ProductCard';
 import { PUBLIC_METADATA_GC_MS, PUBLIC_METADATA_STALE_MS, PRODUCT_STALE_MS } from '../../services/cachePolicy';
 import { FlyToCart, type CartFlight } from '../../components/FlyToCart';
 import { ImageLightboxModal } from '../../components/ImageLightboxModal';
-import { ProductReviews } from '../../components/ProductReviews';
+import { ProductReviews, StarRating } from '../../components/ProductReviews';
 
 function useCategoryTrail(categories?: Category[], categoryId?: string) {
   return useMemo(() => {
@@ -74,7 +73,6 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
   const [isHovered, setIsHovered] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [dragOffset, setDragOffset] = useState(0);
-  const [showAlert, setShowAlert] = useState(true);
 
   const pointerStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const hasDraggedRef = useRef(false);
@@ -82,33 +80,33 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
 
   // Fallback timer for environments where transitionend doesn't fire (e.g. jsdom)
   useEffect(() => {
-    if (total <= 1) return;
-    if (index === 0) {
+    if (total <= 1 || isDragging) return;
+    if (index <= 0) {
       const timer = setTimeout(() => {
         setIsTransitioning(false);
         setIndex(total);
       }, 520);
       return () => clearTimeout(timer);
     }
-    if (index === total + 1) {
+    if (index >= total + 1) {
       const timer = setTimeout(() => {
         setIsTransitioning(false);
         setIndex(1);
       }, 520);
       return () => clearTimeout(timer);
     }
-  }, [index, total]);
+  }, [index, total, isDragging]);
 
   const nextSlide = useCallback(() => {
     if (total <= 1) return;
     setIsTransitioning(true);
-    setIndex((prev) => prev + 1);
+    setIndex((prev) => (prev >= total + 1 ? total + 1 : prev + 1));
   }, [total]);
 
   const prevSlide = useCallback(() => {
     if (total <= 1) return;
     setIsTransitioning(true);
-    setIndex((prev) => prev - 1);
+    setIndex((prev) => (prev <= 0 ? 0 : prev - 1));
   }, [total]);
 
   const goToSlide = useCallback((targetIndex: number) => {
@@ -126,6 +124,13 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
   const handlePointerDown = (e: React.PointerEvent) => {
     if (total <= 1) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (index >= total + 1) {
+      setIsTransitioning(false);
+      setIndex(1);
+    } else if (index <= 0) {
+      setIsTransitioning(false);
+      setIndex(total);
+    }
     pointerStartRef.current = { x: e.clientX, y: e.clientY };
     setIsDragging(true);
     setDragOffset(0);
@@ -179,7 +184,8 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
     }
   };
 
-  const handleTransitionEnd = () => {
+  const handleTransitionEnd = (e: React.TransitionEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
     if (index >= total + 1) {
       setIsTransitioning(false);
       setIndex(1);
@@ -217,13 +223,12 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
 
   // Extended slides for infinite circular sliding: [last, ...banners, first]
   const extendedSlides = [banners[total - 1], ...banners, banners[0]];
-  const realIndex = (index - 1 + total) % total;
+  const realIndex = (((index - 1) % total) + total) % total;
 
   return (
     <section
-      className={`relative min-h-[500px] md:min-h-[640px] overflow-hidden bg-ink text-white select-none focus:outline-none ${
-        total > 1 ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : ''
-      }`}
+      className={`relative min-h-[460px] sm:min-h-[540px] md:min-h-[640px] overflow-hidden bg-ink text-white select-none focus:outline-none ${total > 1 ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : ''
+        }`}
       aria-label="Banner trang chủ"
       aria-roledescription="carousel"
       tabIndex={0}
@@ -250,28 +255,6 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
         }
       }}
     >
-      {/* Uniqlo-style floating alert notice */}
-      {showAlert && (
-        <div className="absolute top-28 sm:top-36 md:top-40 left-4 sm:left-8 lg:left-12 z-20 max-w-xs sm:max-w-md bg-white/95 backdrop-blur-md text-ink text-xs p-2.5 sm:p-3 rounded-lg shadow-xl border border-slate-200 animate-fade-in flex items-start gap-2.5">
-          <div className="flex-1 min-w-0">
-            <span className="font-bold text-brand block uppercase text-[11px] tracking-wide mb-0.5">
-              Cảnh giác với lừa đảo giao hàng
-            </span>
-            <p className="text-[11px] leading-relaxed text-slate-700">
-              Chỉ thanh toán tiền mặt khi trực tiếp nhận hàng và kiểm tra kiện hàng.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowAlert(false)}
-            className="text-slate-400 hover:text-ink p-1 -mr-1 -mt-1 rounded-full transition-colors"
-            aria-label="Đóng thông báo"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
-
       {/* Sliding Track with responsive touch-pan-y */}
       <div
         className="flex h-full w-full touch-pan-y"
@@ -299,28 +282,28 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
                 src={banner.imageUrl}
                 alt={banner.title}
                 draggable={false}
-                className="absolute inset-0 h-full w-full object-cover select-none pointer-events-none"
+                className="absolute inset-0 h-full w-full object-cover object-[75%_top] sm:object-center select-none pointer-events-none"
               />
-              <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/45 to-transparent pointer-events-none" />
-              <div className="container-shell relative h-full min-h-[500px] md:min-h-[640px] flex items-center pt-28 sm:pt-36 md:pt-40 pb-12">
-                <div className="max-w-2xl py-8">
-                  <span className="text-xs font-black tracking-[0.2em] text-white uppercase bg-brand px-2.5 py-1 inline-block mb-4">
+              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/55 to-black/30 sm:bg-gradient-to-r sm:from-black/85 sm:via-black/45 sm:to-transparent pointer-events-none" />
+              <div className="container-shell relative h-full min-h-[460px] sm:min-h-[540px] md:min-h-[640px] flex items-end sm:items-center pt-24 sm:pt-36 md:pt-40 pb-20 sm:pb-16">
+                <div className="max-w-2xl sm:py-8">
+                  <span className="text-[10px] sm:text-xs font-black tracking-[0.18em] sm:tracking-[0.2em] text-white uppercase bg-brand px-2 py-0.5 sm:px-2.5 sm:py-1 inline-block mb-3 sm:mb-4">
                     FASHIONHUB / BỘ SƯU TẬP
                   </span>
-                  <h1 className="text-3xl sm:text-5xl md:text-6xl font-extrabold uppercase tracking-tight leading-[1.08] text-white">
+                  <h1 className="text-[30px] sm:text-5xl md:text-6xl font-extrabold uppercase tracking-tight leading-[1.08] text-white drop-shadow-sm">
                     {banner.title}
                   </h1>
-                  <p className="text-sm sm:text-lg md:text-xl mt-4 mb-8 text-white/90 max-w-xl font-medium leading-relaxed">
+                  <p className="text-sm sm:text-lg md:text-xl mt-3 sm:mt-4 mb-6 sm:mb-8 text-white/90 max-w-xl font-medium leading-relaxed">
                     {banner.subtitle}
                   </p>
                   <Link
-                    className="btn-primary inline-flex items-center gap-2"
+                    className="btn-primary inline-flex items-center gap-2 text-xs sm:text-sm px-5 py-3 sm:px-6 sm:py-3.5"
                     to={banner.linkUrl}
                     onClick={(e) => {
                       if (hasDraggedRef.current) e.preventDefault();
                     }}
                   >
-                    {banner.buttonLabel} <ArrowRight size={18} />
+                    {banner.buttonLabel} <ArrowRight size={16} className="sm:w-[18px] sm:h-[18px]" />
                   </Link>
                 </div>
               </div>
@@ -331,7 +314,7 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
 
       {total > 1 && (
         <>
-          {/* Prominent Left Arrow Button */}
+          {/* Prominent Left Arrow Button (hidden on mobile to avoid covering headline; mobile uses swipe or bottom controls) */}
           <button
             type="button"
             aria-label="Banner trước"
@@ -340,12 +323,12 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
               e.stopPropagation();
               prevSlide();
             }}
-            className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 bg-black/40 hover:bg-white text-white hover:text-ink backdrop-blur-sm border border-white/20 flex items-center justify-center transition-all duration-200 active:scale-95 group shadow-lg"
+            className="hidden sm:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 md:w-12 md:h-12 bg-black/40 hover:bg-white text-white hover:text-ink backdrop-blur-sm border border-white/20 items-center justify-center transition-all duration-200 active:scale-95 group shadow-lg"
           >
             <ChevronLeft size={24} className="group-hover:-translate-x-0.5 transition-transform" />
           </button>
 
-          {/* Prominent Right Arrow Button */}
+          {/* Prominent Right Arrow Button (hidden on mobile) */}
           <button
             type="button"
             aria-label="Banner tiếp theo"
@@ -354,13 +337,13 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
               e.stopPropagation();
               nextSlide();
             }}
-            className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 bg-black/40 hover:bg-white text-white hover:text-ink backdrop-blur-sm border border-white/20 flex items-center justify-center transition-all duration-200 active:scale-95 group shadow-lg"
+            className="hidden sm:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 md:w-12 md:h-12 bg-black/40 hover:bg-white text-white hover:text-ink backdrop-blur-sm border border-white/20 items-center justify-center transition-all duration-200 active:scale-95 group shadow-lg"
           >
             <ChevronRight size={24} className="group-hover:translate-x-0.5 transition-transform" />
           </button>
 
           {/* Bottom Pagination Dots */}
-          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 hidden sm:flex items-center gap-2 bg-black/50 backdrop-blur-sm px-3.5 py-1.5 rounded-full border border-white/15">
+          <div className="absolute bottom-5 sm:bottom-6 left-4 sm:left-1/2 sm:-translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 bg-black/45 backdrop-blur-sm px-2.5 sm:px-3.5 py-1.5 rounded-full border border-white/15">
             {banners.map((_, i) => {
               const active = i === realIndex;
               return (
@@ -372,16 +355,15 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
                     e.stopPropagation();
                     goToSlide(i);
                   }}
-                  className={`transition-all duration-300 rounded-full h-2 ${
-                    active ? 'w-7 bg-brand' : 'w-2 bg-white/50 hover:bg-white'
-                  }`}
+                  className={`transition-all duration-300 rounded-full h-1.5 sm:h-2 ${active ? 'w-5 sm:w-7 bg-brand' : 'w-1.5 sm:w-2 bg-white/50 hover:bg-white'
+                    }`}
                 />
               );
             })}
           </div>
 
           {/* Bottom Counter Box */}
-          <div className="absolute bottom-6 right-4 sm:right-6 md:right-12 z-20 flex items-center gap-2.5 bg-black/70 backdrop-blur-sm px-3.5 py-2 text-xs font-bold tracking-widest text-white border border-white/15">
+          <div className="absolute bottom-4 sm:bottom-6 right-4 sm:right-6 md:right-12 z-20 flex items-center gap-1 sm:gap-2.5 bg-black/65 backdrop-blur-sm px-2 py-1 sm:px-3.5 sm:py-2 rounded-full sm:rounded-none text-[11px] sm:text-xs font-bold tracking-widest text-white border border-white/15">
             <button
               type="button"
               aria-label="Banner trước"
@@ -391,7 +373,7 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
                 prevSlide();
               }}
             >
-              <ChevronLeft size={18} />
+              <ChevronLeft size={16} className="sm:w-[18px] sm:h-[18px]" />
             </button>
             <span className="font-mono">
               {String(realIndex + 1).padStart(2, '0')} /{' '}
@@ -406,7 +388,7 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
                 nextSlide();
               }}
             >
-              <ChevronRight size={18} />
+              <ChevronRight size={16} className="sm:w-[18px] sm:h-[18px]" />
             </button>
           </div>
         </>
@@ -496,35 +478,41 @@ export function HomePage() {
       <HomeHeroBanner banners={banners} />
 
       {/* Brand Philosophy Strip */}
-      <section className="border-b border-[#e5e5e5] bg-[#fafafa] py-6 sm:py-8">
-        <div className="container-shell grid grid-cols-1 md:grid-cols-3 gap-6 text-center md:text-left">
-          <div className="flex items-center gap-4 justify-center md:justify-start">
-            <Truck size={28} className="text-brand shrink-0" strokeWidth={1.7} />
-            <div>
+      <section className="border-b border-[#e5e5e5] bg-[#fafafa] py-4 sm:py-8">
+        <div className="container-shell grid grid-cols-1 md:grid-cols-3 divide-y divide-[#ebebeb] md:divide-y-0 md:gap-6 text-left">
+          <div className="flex items-center gap-3.5 py-3 md:py-0">
+            <div className="w-10 h-10 rounded-full bg-brand/10 flex items-center justify-center shrink-0">
+              <Truck size={20} className="text-brand" strokeWidth={1.8} />
+            </div>
+            <div className="min-w-0">
               <h4 className="text-xs font-bold uppercase tracking-wider text-ink">
                 Giao hàng miễn phí toàn quốc
               </h4>
-              <p className="text-xs text-[#767676] mt-0.5">Áp dụng cho mọi đơn hàng từ 499.000₫</p>
+              <p className="text-[11px] sm:text-xs text-[#767676] mt-0.5">Áp dụng cho mọi đơn hàng từ 499.000₫</p>
             </div>
           </div>
-          <div className="flex items-center gap-4 justify-center md:justify-start">
-            <RotateCcw size={28} className="text-brand shrink-0" strokeWidth={1.7} />
-            <div>
+          <div className="flex items-center gap-3.5 py-3 md:py-0">
+            <div className="w-10 h-10 rounded-full bg-brand/10 flex items-center justify-center shrink-0">
+              <RotateCcw size={20} className="text-brand" strokeWidth={1.8} />
+            </div>
+            <div className="min-w-0">
               <h4 className="text-xs font-bold uppercase tracking-wider text-ink">
                 Đổi trả trong 7 ngày
               </h4>
-              <p className="text-xs text-[#767676] mt-0.5">
+              <p className="text-[11px] sm:text-xs text-[#767676] mt-0.5">
                 Liên hệ hỗ trợ để đổi size, mẫu mã qua vận chuyển
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-4 justify-center md:justify-start">
-            <ShieldCheck size={28} className="text-brand shrink-0" strokeWidth={1.7} />
-            <div>
+          <div className="flex items-center gap-3.5 py-3 md:py-0">
+            <div className="w-10 h-10 rounded-full bg-brand/10 flex items-center justify-center shrink-0">
+              <ShieldCheck size={20} className="text-brand" strokeWidth={1.8} />
+            </div>
+            <div className="min-w-0">
               <h4 className="text-xs font-bold uppercase tracking-wider text-ink">
-                Chất lượng ATINO
+                Chất lượng FASHION HUB
               </h4>
-              <p className="text-xs text-[#767676] mt-0.5">
+              <p className="text-[11px] sm:text-xs text-[#767676] mt-0.5">
                 Trang phục thoải mái, dễ phối cho mỗi ngày
               </p>
             </div>
@@ -532,7 +520,7 @@ export function HomePage() {
         </div>
       </section>
 
-      <div className="container-shell pt-12 md:pt-16">
+      <div className="container-shell pt-8 sm:pt-12 md:pt-16">
         {/* Department Categories Grid */}
         <SectionHeading
           title="DANH MỤC NỔI BẬT"
@@ -829,9 +817,8 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
           <button
             type="button"
             onClick={() => update('category', '')}
-            className={`w-full text-left py-1 text-xs font-semibold uppercase transition-colors ${
-              !activeCategory ? 'text-brand font-bold' : 'text-[#555] hover:text-ink'
-            }`}
+            className={`w-full text-left py-1 text-xs font-semibold uppercase transition-colors ${!activeCategory ? 'text-brand font-bold' : 'text-[#555] hover:text-ink'
+              }`}
           >
             Tất cả danh mục
           </button>
@@ -844,9 +831,8 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
                   key={item.id}
                   type="button"
                   onClick={() => update('category', isSelected ? '' : item.slug)}
-                  className={`w-full text-left py-1 text-xs transition-colors flex items-center justify-between ${
-                    isSelected ? 'text-brand font-bold' : 'text-[#555] hover:text-ink'
-                  }`}
+                  className={`w-full text-left py-1 text-xs transition-colors flex items-center justify-between ${isSelected ? 'text-brand font-bold' : 'text-[#555] hover:text-ink'
+                    }`}
                 >
                   <span>{item.name}</span>
                   {isSelected && <Check size={14} className="text-brand" />}
@@ -922,9 +908,8 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
                   next.delete('page');
                   setParams(next);
                 }}
-                className={`w-full text-left py-1 text-xs transition-colors flex items-center justify-between ${
-                  isSelected ? 'text-brand font-bold' : 'text-[#555] hover:text-ink'
-                }`}
+                className={`w-full text-left py-1 text-xs transition-colors flex items-center justify-between ${isSelected ? 'text-brand font-bold' : 'text-[#555] hover:text-ink'
+                  }`}
               >
                 <span>{range.label}</span>
                 {isSelected && <Check size={14} className="text-brand" />}
@@ -974,7 +959,7 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
         title={title}
         description={
           activeCategory
-            ? category?.description
+            ? cleanBrandText(category?.description)
             : 'Khám phá trang phục chất lượng cao, dễ phối hợp cho mọi hoạt động hàng ngày.'
         }
       />
@@ -990,11 +975,10 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
               selectCategory('');
             }
           }}
-          className={`px-3 py-1.5 font-bold uppercase tracking-wider whitespace-nowrap transition-colors ${
-            !currentParentCategory || activeCategory === currentParentCategory.slug
-              ? 'bg-ink text-white'
-              : 'bg-[#f4f4f4] text-ink hover:bg-slate-200'
-          }`}
+          className={`px-3 py-1.5 font-bold uppercase tracking-wider whitespace-nowrap transition-colors ${!currentParentCategory || activeCategory === currentParentCategory.slug
+            ? 'bg-ink text-white'
+            : 'bg-[#f4f4f4] text-ink hover:bg-slate-200'
+            }`}
         >
           TẤT CẢ
         </button>
@@ -1005,9 +989,8 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
               key={cat.id}
               type="button"
               onClick={() => selectCategory(cat.slug)}
-              className={`px-3 py-1.5 font-bold uppercase tracking-wider whitespace-nowrap transition-colors ${
-                isActive ? 'bg-ink text-white' : 'bg-[#f4f4f4] text-ink hover:bg-slate-200'
-              }`}
+              className={`px-3 py-1.5 font-bold uppercase tracking-wider whitespace-nowrap transition-colors ${isActive ? 'bg-ink text-white' : 'bg-[#f4f4f4] text-ink hover:bg-slate-200'
+                }`}
             >
               {cat.name}
             </button>
@@ -1236,6 +1219,86 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
   );
 }
 
+function renderBoldInline(text: string): React.ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) =>
+    part.startsWith('**') && part.endsWith('**') ? (
+      <strong key={idx} className="font-semibold text-ink">
+        {part.slice(2, -2)}
+      </strong>
+    ) : (
+      <span key={idx}>{part}</span>
+    ),
+  );
+}
+
+function FormattedProductDescription({ description }: { description?: string }) {
+  if (!description?.trim()) return null;
+
+  // Normalize single-line markdown descriptions (e.g. "### Heading: - item - item") into structured lines
+  const normalized = cleanBrandText(description)
+    .replace(/\r\n/g, '\n')
+    .replace(/\s*(#{1,6}\s+)/g, '\n$1')
+    .replace(/(:\s*)\s*-\s+/g, '$1\n- ')
+    .replace(/([.!?])\s+-\s+/g, '$1\n- ')
+    .replace(/(#{1,6}\s+[^:\n]+:)\s+/g, '$1\n')
+    .replace(/\n{2,}/g, '\n');
+
+  const lines = normalized
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const blocks: React.ReactNode[] = [];
+  let bullets: string[] = [];
+
+  const flushBullets = (keyPrefix: number) => {
+    if (bullets.length === 0) return;
+    blocks.push(
+      <ul key={`ul-${keyPrefix}`} className="list-disc pl-5 space-y-1.5 text-sm text-[#444]">
+        {bullets.map((item, idx) => (
+          <li key={idx} className="leading-relaxed">
+            {renderBoldInline(item)}
+          </li>
+        ))}
+      </ul>,
+    );
+    bullets = [];
+  };
+
+  lines.forEach((line, i) => {
+    const headingMatch = line.match(/^#{1,6}\s+(.*)$/);
+    if (headingMatch) {
+      flushBullets(i);
+      blocks.push(
+        <h4
+          key={`h-${i}`}
+          className="font-bold text-xs uppercase tracking-wider text-ink mt-4 mb-2"
+        >
+          {headingMatch[1].replace(/\*\*/g, '').replace(/:$/, '')}
+        </h4>,
+      );
+      return;
+    }
+
+    const bulletMatch = line.match(/^[-*•]\s+(.*)$/);
+    if (bulletMatch) {
+      bullets.push(bulletMatch[1]);
+      return;
+    }
+
+    flushBullets(i);
+    blocks.push(
+      <p key={`p-${i}`} className="text-sm text-[#444] leading-relaxed">
+        {renderBoldInline(line)}
+      </p>,
+    );
+  });
+
+  flushBullets(lines.length);
+  return <div className="space-y-2">{blocks}</div>;
+}
+
 export function ProductDetailPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
@@ -1406,7 +1469,7 @@ export function ProductDetailPage() {
           ))}
           <li className="flex items-center gap-1.5">
             <span aria-hidden="true">/</span>
-            <span aria-current="page" className="text-ink font-semibold">{product.name}</span>
+            <span aria-current="page" className="text-ink font-semibold">{cleanProductTitle(product.name)}</span>
           </li>
         </ol>
       </nav>
@@ -1422,9 +1485,8 @@ export function ProductDetailPage() {
                 key={image.id}
                 aria-label={`Xem ảnh ${index + 1}`}
                 onClick={() => selectThumbnail(index)}
-                className={`w-16 h-20 bg-[#f4f4f4] overflow-hidden border transition-all ${
-                  activeImage === index ? 'border-2 border-brand scale-105' : 'border-[#e5e5e5]'
-                }`}
+                className={`w-16 h-20 bg-[#f4f4f4] overflow-hidden border transition-all ${activeImage === index ? 'border-2 border-brand scale-105' : 'border-[#e5e5e5]'
+                  }`}
               >
                 <img
                   src={getThumbnailUrl(image.url)}
@@ -1492,29 +1554,38 @@ export function ProductDetailPage() {
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-extrabold uppercase text-ink tracking-tight leading-snug">
-            {product.name}
+            {cleanProductTitle(product.name)}
           </h1>
 
           {/* Rating and Sold */}
-          <div className="flex items-center gap-3 text-xs text-[#767676] mt-3 pb-4 border-b border-[#eee]">
-            <span className="flex items-center gap-1 font-bold text-ink">
-              <Star size={14} className="fill-amber-400 text-amber-400" />
-              {product.ratingAverage}
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#767676] mt-3 pb-4 border-b border-[#eee]">
+            <a href="#reviews" className="inline-flex items-center gap-1.5 hover:opacity-80 transition-opacity">
+              <strong className="text-sm font-bold text-ink underline decoration-ink/30 underline-offset-2">
+                {product.ratingAverage.toFixed(1)}
+              </strong>
+              <StarRating value={product.ratingAverage} size={14} />
+            </a>
+            <span className="text-[#ddd]">|</span>
+            <span>
+              <strong className="text-ink font-semibold">{product.reviewCount}</strong> đánh giá
             </span>
-            <span>({product.reviewCount} đánh giá)</span>
-            <span>•</span>
-            <span>Đã bán {product.soldCount}</span>
+            <span className="text-[#ddd]">|</span>
+            <span>
+              <strong className="text-ink font-semibold">{formatCompactCount(product.soldCount)}</strong> đã bán
+            </span>
           </div>
 
           {/* Price Box */}
           <div className="py-4 my-2 border-b border-[#eee]">
             <div className="flex items-baseline gap-3">
-              <span className="text-2xl sm:text-3xl font-black text-brand tracking-tight">
-                {formatCurrency(variant?.price ?? product.minPrice)}
+              <span className="text-2xl sm:text-3xl font-black text-brand tracking-tight tabular-nums">
+                {formatPriceParts(variant?.price ?? product.minPrice).amount}
+                <span className="font-normal text-[0.72em] ml-0.5 no-underline">₫</span>
               </span>
               {compareAtPrice && discount > 0 && (
-                <span className="text-sm text-[#888] line-through font-normal">
-                  {formatCurrency(compareAtPrice)}
+                <span className="text-sm text-[#999] line-through font-normal tabular-nums">
+                  {formatPriceParts(compareAtPrice).amount}
+                  <span className="text-[0.85em] ml-0.5">₫</span>
                 </span>
               )}
             </div>
@@ -1539,11 +1610,10 @@ export function ProductDetailPage() {
                     key={color}
                     type="button"
                     onClick={() => selectColor(color)}
-                    className={`h-10 px-3.5 border text-xs font-semibold uppercase flex items-center gap-2 transition-all ${
-                      isSelected
-                        ? 'border-2 border-brand bg-[#fff5f5] text-brand font-bold shadow-sm'
-                        : 'border-[#ccc] hover:border-ink'
-                    }`}
+                    className={`h-10 px-3.5 border text-xs font-semibold uppercase flex items-center gap-2 transition-all ${isSelected
+                      ? 'border-2 border-brand bg-[#fff5f5] text-brand font-bold shadow-sm'
+                      : 'border-[#ccc] hover:border-ink'
+                      }`}
                   >
                     {sampleVariant?.imageUrl ? (
                       <img
@@ -1592,9 +1662,8 @@ export function ProductDetailPage() {
                     key={size}
                     disabled={isOutOfStock}
                     onClick={() => selectVariant(selectedColor ?? colors[0], size)}
-                    className={`size-chip min-w-12 h-11 text-xs font-bold ${
-                      isSelected ? 'active' : ''
-                    }`}
+                    className={`size-chip min-w-12 h-11 text-xs font-bold ${isSelected ? 'active' : ''
+                      }`}
                   >
                     {size}
                   </button>
@@ -1670,9 +1739,8 @@ export function ProductDetailPage() {
               <button
                 type="button"
                 onClick={() => toggleWishlist(product.id)}
-                className={`btn-outline w-full py-3 text-xs flex items-center justify-center gap-1.5 ${
-                  isLiked ? 'text-brand border-brand' : ''
-                }`}
+                className={`btn-outline w-full py-3 text-xs flex items-center justify-center gap-1.5 ${isLiked ? 'text-brand border-brand' : ''
+                  }`}
               >
                 <Heart size={16} fill={isLiked ? 'currentColor' : 'none'} />
                 {isLiked ? 'ĐÃ YÊU THÍCH' : 'YÊU THÍCH'}
@@ -1703,18 +1771,18 @@ export function ProductDetailPage() {
         <h2 className="text-xl font-extrabold uppercase tracking-tight text-ink mb-4">
           THÔNG TIN SẢN PHẨM
         </h2>
-        <div className="grid md:grid-cols-2 gap-8 text-sm text-[#444] leading-relaxed">
+        <div className="grid md:grid-cols-2 gap-8 lg:gap-12 text-sm text-[#444] leading-relaxed">
           <div>
-            <h3 className="font-bold text-xs uppercase tracking-wider text-ink mb-2">
+            <h3 className="font-bold text-xs uppercase tracking-wider text-ink mb-2.5 pb-1.5 border-b border-[#eee]">
               TỔNG QUAN THIẾT KẾ
             </h3>
-            <p>{product.description}</p>
+            <FormattedProductDescription description={product.description} />
           </div>
           <div>
-            <h3 className="font-bold text-xs uppercase tracking-wider text-ink mb-2">
+            <h3 className="font-bold text-xs uppercase tracking-wider text-ink mb-2.5 pb-1.5 border-b border-[#eee]">
               CHẤT LIỆU & HƯỚNG DẪN GIẶT ỦI
             </h3>
-            <ul className="list-disc pl-5 space-y-1 text-xs text-[#555]">
+            <ul className="list-disc pl-5 space-y-1.5 text-sm text-[#444]">
               <li>Chất liệu: 100% sợi tự nhiên tuyển chọn, thoáng khí và mềm mại.</li>
               <li>Giặt máy bằng nước lạnh với chu kỳ nhẹ nhàng.</li>
               <li>Không sử dụng thuốc tẩy có chứa clo.</li>

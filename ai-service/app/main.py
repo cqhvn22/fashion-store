@@ -382,7 +382,7 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
     # 1. Greeting detection
     greeting_patterns = [
         r"^(?:xin\s+)?chào(?:\s+(?:bạn|shop|ad|fashionhub|em|anh|chị))?[!.]*$",
-        r"^(?:hello|hi|hey|alo|hola|bonjour)[!.]*$",
+        r"^(?:hello|hi|hey|alo|hola|bonjour|(?:bạn|shop|ad|chị|anh|em)\s+ơi)[!.?…]*$",
         r"^(?:bạn\s+là\s+ai|ai\s+đấy|bạn\s+tên\s+gì|who\s+are\s+you|bạn\s+có\s+thể\s+làm\s+gì|trợ\s+giúp|help|menu)[!.]*$",
         r"^chào\s+(?:buổi\s+)?(?:sáng|chiều|tối)[!.]*$",
     ]
@@ -447,123 +447,83 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
     is_inventory = (is_inventory_inquiry(raw_text) or product_reference) and not is_off_topic_query
     product_matches = []
     matches = []
-    answer_origin = "MODEL"
+    instruction = ""
+    knowledge_context = []
     exact_rule = find_exact_response_rule(payload.message)
-    inv_target_product = (resolve_product_for_inventory(raw_text, conversation_id)
-                          if is_inventory and not exact_rule and not is_catalog_count else None)
+    try:
+        if store_location_question(raw_text):
+            instruction = "Giải thích FashionHub chỉ bán trực tuyến và hướng dẫn mua trên website."
+        elif exact_rule:
+            matches = [{"id": exact_rule["id"], "document_id": exact_rule["id"],
+                        "title": exact_rule["title"], "content": exact_rule["content"],
+                        "score": 1.0, "kind": "knowledge"}]
+            knowledge_context = [exact_rule["answer"]]
+            instruction = "Diễn đạt câu trả lời theo thông tin quản trị TL1. Giữ đúng nội dung."
+        elif is_greeting:
+            instruction = "Đáp lại lời chào hoặc lời gọi thật tự nhiên, ngắn gọn và mời khách nói tiếp."
+        elif is_catalog_count:
+            count, live = catalog_product_count()
+            if count or live:
+                context = (f"Catalog cửa hàng có {count} sản phẩm đang hiển thị." if live else
+                           f"Chỉ mục gần nhất có {count} sản phẩm. Chưa xác nhận số hiện tại.")
+                matches = [{"title": "Thống kê danh mục cửa hàng", "content": context,
+                            "source_url": "/products", "score": 1.0, "kind": "knowledge"}]
+                knowledge_context = [context]
+                instruction = "Dùng duy nhất thống kê TL1. Không cộng các mẫu trong lịch sử."
+            else:
+                instruction = "Chưa lấy được tổng số sản phẩm. Không đoán số lượng."
+        elif is_off_topic_query:
+            instruction = "Từ chối ngắn gọn câu hỏi ngoài phạm vi và mời khách hỏi về mua sắm."
+        else:
+            target = resolve_product_for_inventory(raw_text, conversation_id) if is_inventory else None
+            if target:
+                item = query_live_inventory(target, raw_text)
+                if item is None:
+                    instruction = "Chưa tìm thấy mẫu này trong danh mục. Hỏi xem khách muốn tìm mẫu tương tự không."
+                else:
+                    product_matches = [item]
+                    matches = [product_evidence(item)]
+                    instruction = ("Dùng tồn có thể bán của đúng màu và size trong lượt này. "
+                                   "Không hứa giữ hàng hoặc lấy giá và tồn từ lịch sử.")
+            elif is_inventory and (product_reference or not is_product_inquiry):
+                instruction = "Hỏi khách tên hoặc mã của sản phẩm cần kiểm tra giá và tồn kho."
+            elif is_product_inquiry:
+                product_query = followup or raw_text
+                candidates = retrieve_products(product_query, limit=12)
+                product_matches = choose_products(raw_text, refresh_live_products(candidates, product_query))
+                matches = [product_evidence(row) for row in product_matches]
+                if not product_matches:
+                    instruction = "Chưa tìm thấy mẫu phù hợp. Hỏi thêm một tiêu chí để gợi ý tốt hơn."
+                if is_policy:
+                    matches.extend({**row, "kind": "knowledge"} for row in retrieve(search_query, limit=2))
+            elif (is_cart_inquiry or is_order_inquiry) and not is_policy:
+                path = "/cart" if is_cart_inquiry else "/account/orders"
+                instruction = (f"Hướng dẫn khách mở {path}. Không khẳng định trạng thái "
+                               "giỏ hàng hoặc đơn hàng khi chưa có dữ liệu cá nhân.")
+            elif is_payment_inquiry and not is_policy:
+                instruction = "Các lựa chọn checkout trong hệ thống là COD và PayOS."
+            else:
+                matches = [{**row, "kind": "knowledge"} for row in retrieve(search_query, limit=3)]
+    except (RuntimeError, httpx.HTTPError, HTTPException) as error:
+        if isinstance(error, HTTPException) and error.status_code < 500:
+            raise
+        logger.warning("Chat retrieval unavailable: %s", type(error).__name__)
+        matches, product_matches = [], []
+        instruction = "Chưa truy cập được dữ liệu cửa hàng. Nêu rõ giới hạn này và đề nghị thử lại."
 
-    if store_location_question(raw_text):
-        response_text = "FashionHub hiện chỉ hỗ trợ mua sắm trực tuyến và chưa có chức năng tra cứu cửa hàng. Bạn có thể xem sản phẩm trên website hoặc liên hệ bộ phận hỗ trợ."
-        answer_origin = "UNSUPPORTED_FEATURE"
-    elif exact_rule:
-        # A rule configured by an admin is intentionally deterministic.
-        matches = [{"id": exact_rule["id"], "document_id": exact_rule["id"],
-                    "title": exact_rule["title"], "content": exact_rule["content"],
-                    "score": 1.0, "kind": "knowledge"}]
-        response_text = exact_rule["answer"]
-        answer_origin = "RULE"
-    elif is_catalog_count:
-        count, live = catalog_product_count()
-        if count == 0 and not live:
-            raise HTTPException(status_code=503, detail="Chưa lấy được số lượng sản phẩm từ cửa hàng.")
-        count_context = (
-            f"Catalog cửa hàng có {count} sản phẩm đang hiển thị."
-            if live else f"Chỉ mục Catalog đồng bộ gần nhất có {count} sản phẩm; số lượng hiện tại chưa được xác nhận."
-        )
-        matches = [{"title": "Thống kê danh mục cửa hàng", "content": count_context,
-                    "source_url": "/products", "score": 1.0, "kind": "knowledge"}]
-        response_text = generate_ai_chat(
-            raw_text, history, [count_context], [],
-            system_instruction=(
-                "Trả lời câu hỏi về tổng số sản phẩm chỉ bằng số liệu thống kê TL1 của lượt này. "
-                "Các sản phẩm SP trong lịch sử chỉ là mẫu gợi ý, không phải tổng số; "
-                "Không cộng thêm sản phẩm mẫu trong lịch sử. "
-                + ("Đây là số trực tiếp từ Catalog; không gọi là chỉ mục đồng bộ."
-                   if live else "Đây là chỉ mục đồng bộ gần nhất; chưa xác nhận số hiện tại.")
-            ),
-            customer_context=customer_context,
-        )
-    elif is_off_topic_query:
-        response_text = "Mình chưa có căn cứ để trả lời câu hỏi này. Bạn có thể hỏi về sản phẩm hoặc chính sách của FashionHub."
-        answer_origin = "NO_RESULTS"
-    elif is_inventory and inv_target_product:
-        item = query_live_inventory(inv_target_product, raw_text)
-        if item is None:
-            response_text = "Mẫu này hiện không còn hiển thị trong danh mục. Bạn muốn xem mẫu tương tự không?"
-            answer_origin = "NO_RESULTS"
-        else:
-            product_matches = [item]
-            matches = [product_evidence(item)]
-            response_text = generate_ai_chat(
-                raw_text, history, [], product_matches,
-                system_instruction=(
-                    "Trả lời bằng dữ liệu Catalog của lượt này. Tồn là số lượng có thể bán "
-                    "của đúng màu và size được hỏi. Nếu không có giá, bỏ mục giá. "
-                    "Không hứa giữ hàng và không lấy giá hoặc tồn từ lịch sử."
-                ),
-                customer_context=customer_context,
-            )
-    elif is_inventory and (product_reference or not is_product_inquiry):
-        response_text = "Bạn gửi giúp mình tên đầy đủ, mã sản phẩm hoặc mã nguồn như SP1 để mình kiểm tra giá và tồn kho nhé."
-        answer_origin = "PRODUCT_NEEDED"
-    elif is_product_inquiry:
-        try:
-            product_query = followup or raw_text
-            candidates = retrieve_products(product_query, limit=12)
-            product_matches = choose_products(raw_text, refresh_live_products(candidates, product_query))
-        except RuntimeError:
-            raise HTTPException(status_code=503, detail="Chưa kiểm tra được giá sản phẩm hiện tại. Vui lòng thử lại.")
-        matches = [product_evidence(row) for row in product_matches]
-        if is_policy:
-            knowledge_matches = retrieve(search_query, limit=2)
-            matches.extend({**row, "kind": "knowledge"} for row in knowledge_matches)
-        else:
-            knowledge_matches = []
-        if product_matches:
-            response_text = generate_ai_chat(
-                raw_text, history,
-                [f"{row['title']}: {row['content']}" for row in knowledge_matches],
-                product_matches,
-                customer_context=customer_context,
-            )
-        else:
-            response_text = "Mình chưa tìm thấy sản phẩm phù hợp với yêu cầu này. Bạn có thể thử màu, size hoặc mức giá khác."
-            answer_origin = "NO_RESULTS"
-    elif (is_cart_inquiry or is_order_inquiry) and not is_policy:
-        path = "/cart" if is_cart_inquiry else "/account/orders"
-        instruction = (f"Chỉ hướng dẫn khách mở trang {path}. "
-                       "Không khẳng định trạng thái giỏ hàng hay đơn hàng vì chưa có dữ liệu cá nhân trong ngữ cảnh.")
-        response_text = generate_ai_chat(raw_text, history, [], [], system_instruction=instruction, customer_context=customer_context)
-    elif is_payment_inquiry and not is_policy:
-        response_text = generate_ai_chat(
-            raw_text, history, [], [],
-            system_instruction="Các lựa chọn checkout trong hệ thống là COD và PayOS. Không nhắc VNPAY nếu không có nguồn xác nhận.",
-            customer_context=customer_context,
-        )
-    else:
-        knowledge_matches = [] if is_greeting else retrieve(search_query, limit=3)
-        matches = [{**row, "kind": "knowledge"} for row in knowledge_matches]
-        if not is_greeting and not knowledge_matches:
-            response_text = "Mình chưa tìm thấy thông tin phù hợp trong tài liệu đang sử dụng. Vui lòng liên hệ cửa hàng để xác nhận."
-            answer_origin = "NO_RESULTS"
-        else:
-            response_text = generate_ai_chat(
-                raw_text, history,
-                [f"{row['title']}: {row['content']}" for row in knowledge_matches],
-                [], is_greeting=is_greeting,
-                customer_context=customer_context,
-            )
+    if not knowledge_context:
+        knowledge_context = [f"{row['title']}: {row['content']}" for row in matches if row.get("kind") == "knowledge"]
     sources = cite_sources(matches)
-    metadata = {"answerOrigin": answer_origin, "provider": None, "requestedModel": None,
-                "actualModel": None}
-    if answer_origin == "MODEL":
-        generation = response_text
-        response_text = normalize_answer(generation.text, sources)
-        if not response_text:
-            raise HTTPException(status_code=503, detail="Trợ lý chưa tạo được câu trả lời. Vui lòng thử lại.")
-        metadata.update(provider=AI_PROVIDER, requestedModel=AI_CHAT_MODEL, actualModel=generation.model,
-                        upstreamProvider=generation.upstream_provider, promptTokens=generation.prompt_tokens,
-                        completionTokens=generation.completion_tokens)
+    generation = generate_ai_chat(
+        raw_text, history, knowledge_context, product_matches,
+        system_instruction=instruction, customer_context=customer_context,
+    )
+    response_text = normalize_answer(generation.text, sources)
+    if not response_text:
+        raise HTTPException(status_code=503, detail="Trợ lý chưa tạo được câu trả lời. Vui lòng thử lại.")
+    metadata = dict(answerOrigin="MODEL", provider=AI_PROVIDER, requestedModel=AI_CHAT_MODEL,
+                    actualModel=generation.model, upstreamProvider=generation.upstream_provider,
+                    promptTokens=generation.prompt_tokens, completionTokens=generation.completion_tokens)
     metadata["latencyMs"] = round((perf_counter() - started) * 1000)
     message_id = uuid4()
     with connection() as db:
@@ -593,7 +553,7 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
                 (message_id, product_id, position),
             )
         db.execute("UPDATE conversations SET updated_at=clock_timestamp() WHERE id=%s", (conversation_id,))
-    logger.info("Chat origin=%s sources=%d products=%d latency_ms=%d", answer_origin,
+    logger.info("Chat origin=%s sources=%d products=%d latency_ms=%d", metadata["answerOrigin"],
                 len(sources), len(suggested_ids), metadata["latencyMs"])
     return ok({
         "id": message_id, "conversationId": conversation_id, "role": "ASSISTANT",

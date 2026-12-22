@@ -3,6 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { QrLogin } from '../features/auth/QrLogin';
+import { extractQrApprovalToken } from '../features/auth/QrScanPage';
 import { httpClient } from '../services/httpClient';
 
 afterEach(() => {
@@ -33,4 +34,13 @@ it('shows a QR immediately, rotates after two minutes and stops on unmount', asy
   post.mockClear();
   await vi.advanceTimersByTimeAsync(121000);
   expect(post).not.toHaveBeenCalled();
+});
+
+it('extracts approval token from QR URL or raw 43-char token', () => {
+  const token = 'A'.repeat(43);
+  expect(extractQrApprovalToken(token)).toBe(token);
+  expect(extractQrApprovalToken(`http://192.168.1.82:3000/login/qr#${token}`)).toBe(token);
+  expect(extractQrApprovalToken(`/login/qr#${token}`)).toBe(token);
+  expect(extractQrApprovalToken('https://example.com/not-a-qr')).toBeNull();
+  expect(extractQrApprovalToken('short')).toBeNull();
 });

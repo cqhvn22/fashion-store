@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { Printer, RefreshCw } from 'lucide-react';
+import { Printer, QrCode, RefreshCw } from 'lucide-react';
 import { EmptyState, ErrorState, PageHeading, ProductSkeleton } from '../../components/common';
 import { ProvinceWardFields, isValidDivision } from '../../components/ProvinceWardFields';
 import { ProductGrid } from '../../components/ProductCard';
@@ -42,6 +42,12 @@ function AccountShell({ children }: { children: React.ReactNode }) {
           <NavLink className="account-nav" to="/wishlist">
             Yêu thích
           </NavLink>
+          {useDbAuth && (
+            <NavLink className="account-nav flex items-center gap-2" to="/login/qr/scan">
+              <QrCode size={15} />
+              Quét mã QR đăng nhập
+            </NavLink>
+          )}
           <button
             onClick={() => {
               logout();
@@ -71,7 +77,9 @@ export function ProfilePage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
-  const loyalty = useQuery({ queryKey: ['loyalty', user.id], queryFn: loyaltyService.mine, enabled: useDbAuth });
+  const loyalty = useQuery({ queryKey: ['loyalty', user.id], queryFn: loyaltyService.mine, enabled: useDbAuth,
+    staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 15000,
+  });
   return (
     <AccountShell>
       <div className="panel mb-5">
@@ -458,9 +466,10 @@ export function OrdersPage() {
                     </Link>
                     <span className="text-brand font-semibold">{formatOrderStatus(order.status)}</span>
                   </div>
-                  {(order.paymentMethod === 'PAYOS' || order.paymentStatus === 'PAID') &&
-                    <div className="mb-3 flex items-center gap-2">
+                  {(order.paymentMethod === 'PAYOS' || order.paymentStatus === 'PAID' || order.status === 'DELIVERED') &&
+                    <div className="mb-3 flex flex-wrap items-center gap-2">
                       <PaymentStatusBadge order={order} />
+                      <OrderPoints order={order} />
                       {order.paymentStatus === 'PENDING' && <Link className="text-sm font-semibold text-brand underline" to={`/account/orders/${order.id}`}>Xem mã QR</Link>}
                     </div>}
                   <div className="flex items-center gap-3">
@@ -665,6 +674,7 @@ export function OrderDetailPage() {
               {order.paymentMethod === 'PAYOS' && <div className="mt-3 flex items-center gap-2">
                 <span>Trạng thái thanh toán:</span><PaymentStatusBadge order={order} />
               </div>}
+              <OrderPoints order={order} />
             </div>
             <div>
               <div className="flex justify-between mb-2">
@@ -778,4 +788,15 @@ export function WishlistPage() {
       )}
     </div>
   );
+}
+
+function OrderPoints({ order }: { order: import('../../types/models').Order }) {
+  if (order.status !== 'DELIVERED') return null;
+  if (order.paymentMethod === 'COD' && order.paymentStatus === 'UNPAID') {
+    return <span className="block text-xs text-amber-800">Chờ cửa hàng xác nhận thu COD để cộng điểm</span>;
+  }
+  if (order.earnedPoints == null) return null;
+  return <span className="block text-sm font-semibold text-emerald-800">
+    {order.earnedPoints > 0 ? `Đã cộng ${order.earnedPoints.toLocaleString('vi-VN')} điểm` : 'Tiền hàng chưa đủ để tích 1 điểm'}
+  </span>;
 }

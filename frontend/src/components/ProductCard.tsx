@@ -1,11 +1,12 @@
-import { Heart, Star } from 'lucide-react';
+import { Heart } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Product } from '../types/models';
-import { formatCurrency } from '../utils/format';
+import { cleanProductTitle, formatCompactCount, formatPriceParts } from '../utils/format';
 import { getCardImageUrl, getThumbnailUrl, showOriginalOrPlaceholder } from '../utils/images';
 import { useWishlistStore } from '../stores/wishlistStore';
 import { ProductQuickAdd } from './ProductQuickAdd';
+import { StarRating } from './ProductReviews';
 
 export function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {
   const liked = useWishlistStore((state) => state.ids.includes(product.id));
@@ -56,6 +57,9 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
   const discount = compareAtPrice && compareAtPrice > cardPrice
     ? Math.round((1 - cardPrice / compareAtPrice) * 100)
     : 0;
+  const priceParts = formatPriceParts(cardPrice);
+  const compareParts = compareAtPrice ? formatPriceParts(compareAtPrice) : null;
+  const displayName = cleanProductTitle(product.name);
 
   // Department tag detection (NỮ / NAM / TRẺ EM / UNISEX)
   const isWomen = product.name.toLowerCase().includes('nữ') || product.categoryId?.includes('nu');
@@ -140,13 +144,18 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
             <Heart size={50} fill="currentColor" strokeWidth={1.5} />
           </span>
         )}
+
+        {/* Hover Quick Add Overlay */}
+        <div className="absolute inset-x-0 bottom-0 z-10 p-2.5 opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 focus-within:opacity-100 focus-within:translate-y-0 transition-all duration-200 ease-out">
+          <ProductQuickAdd product={product} preferredColor={selectedColor} overlay />
+        </div>
       </div>
 
       {/* Product Details */}
       <div className="pt-3 pb-4">
         {/* Color / Variant Swatches with thumbnails */}
         {colorList.length > 0 && (
-          <div className="flex items-center gap-2 mb-2.5 overflow-x-auto py-1 scrollbar-none">
+          <div className="flex items-center gap-2.5 mb-2.5 overflow-x-auto px-1.5 py-1.5 scrollbar-none">
             {colorList.slice(0, 6).map((color) => {
               const isHovered = hoveredColor === color.name;
               const isSelected = !hoveredColor && activeColorName === color.name;
@@ -212,36 +221,39 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
         {/* Product Title */}
         <Link
           to={`/products/${product.slug}`}
-          className="block text-xs sm:text-sm font-bold text-ink line-clamp-2 min-h-9 hover:text-brand transition-colors leading-snug"
+          className="block text-xs sm:text-sm font-semibold text-ink line-clamp-2 min-h-9 hover:text-brand transition-colors leading-snug"
         >
-          {product.name}
+          {displayName}
         </Link>
 
         {/* Price Section */}
-        <div className="flex items-baseline gap-2 mt-2 flex-wrap">
+        <div className="flex items-baseline gap-2 mt-1.5 flex-wrap">
           <strong
-            className={`text-sm sm:text-base font-black tracking-tight ${
+            className={`text-sm sm:text-base font-bold tracking-tight tabular-nums ${
               discount > 0 ? 'text-brand' : 'text-ink'
             }`}
           >
-            {formatCurrency(cardPrice)}
+            {priceParts.amount}
+            <span className="font-normal text-[0.78em] ml-0.5 no-underline">
+              {priceParts.symbol}
+            </span>
           </strong>
-          {compareAtPrice && discount > 0 && (
-            <span className="text-xs text-[#888] line-through font-normal">
-              {formatCurrency(compareAtPrice)}
+          {compareParts && discount > 0 && (
+            <span className="text-xs text-[#999] line-through font-normal tabular-nums">
+              {compareParts.amount}
+              <span className="text-[0.85em] ml-0.5">{compareParts.symbol}</span>
             </span>
           )}
         </div>
 
         {/* Rating and Sold */}
-        <div className="flex items-center justify-between text-[11px] text-[#767676] mt-2.5 pt-2 border-t border-[#f0f0f0]">
-          <span className="flex items-center gap-1 font-medium">
-            <Star size={11} className="fill-amber-400 text-amber-400" />
-            {product.ratingAverage} ({product.reviewCount})
+        <div className="flex items-center justify-between gap-2 text-[11px] text-[#767676] mt-2 pt-2 border-t border-[#f0f0f0]">
+          <span className="flex items-center gap-1 font-medium min-w-0">
+            <StarRating value={product.ratingAverage} size={11} />
+            <span className="tabular-nums">({product.reviewCount})</span>
           </span>
-          <span>Đã bán {product.soldCount}</span>
+          <span className="shrink-0 tabular-nums">Đã bán {formatCompactCount(product.soldCount)}</span>
         </div>
-        <ProductQuickAdd product={product} preferredColor={selectedColor} />
       </div>
     </article>
   );

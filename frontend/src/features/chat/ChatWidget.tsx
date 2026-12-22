@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  ArrowLeft,
   Bot,
   MessageCircle,
   Send,
@@ -8,9 +9,9 @@ import {
   ChevronRight,
   RotateCcw,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { chatService } from '../../services/chat';
-import { readLocal, writeLocal } from '../../services/storage';
+import { createUuid, readLocal, writeLocal } from '../../services/storage';
 import { useAuthStore } from '../../stores/authStore';
 import { showProductPlaceholder } from '../../utils/images';
 import type { ChatMessage, ChatSource } from '../../types/models';
@@ -227,7 +228,7 @@ function useChatSession() {
   const [conversationId, setConversationId] = useState<string>(() => {
     const storedId = readLocal<string>(conversationKey, '');
     if (storedId) return storedId;
-    const newId = crypto.randomUUID();
+    const newId = createUuid();
     writeLocal(conversationKey, newId);
     return newId;
   });
@@ -240,7 +241,7 @@ function useChatSession() {
 
   useEffect(() => {
     const storedId = readLocal<string>(conversationKey, '');
-    const nextId = storedId || crypto.randomUUID();
+    const nextId = storedId || createUuid();
     if (!storedId) writeLocal(conversationKey, nextId);
     setConversationId(nextId);
     setMessages(readLocal<ChatMessage[]>(storageKey, []));
@@ -256,7 +257,7 @@ function useChatSession() {
     if (!content.trim() || pending) return;
     setError('');
     const question: ChatMessage = {
-      id: crypto.randomUUID(),
+      id: createUuid(),
       conversationId,
       role: 'USER',
       content,
@@ -283,7 +284,7 @@ function useChatSession() {
   };
 
   const reset = () => {
-    const newId = crypto.randomUUID();
+    const newId = createUuid();
     writeLocal(conversationKey, newId);
     writeLocal(storageKey, []);
     setConversationId(newId);
@@ -293,7 +294,17 @@ function useChatSession() {
 
   return { messages, pending, error, send, reset };
 }
-function ChatPanel({ expanded = false }: { expanded?: boolean }) {
+function ChatPanel({
+  expanded = false,
+  fullPage = false,
+  onBack,
+  onClose,
+}: {
+  expanded?: boolean;
+  fullPage?: boolean;
+  onBack?: () => void;
+  onClose?: () => void;
+}) {
   const { messages, pending, error, send, reset } = useChatSession();
   const [input, setInput] = useState('');
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -304,44 +315,102 @@ function ChatPanel({ expanded = false }: { expanded?: boolean }) {
     }
   }, [messages, pending]);
 
+  const panelClass = fullPage
+    ? 'bg-white flex flex-col fixed inset-0 z-50 w-full h-[100dvh] rounded-none border-0 overflow-hidden md:static md:w-full md:h-[640px] md:border md:border-[#e5e5e5] md:shadow-sm'
+    : `chat-panel ${expanded ? 'chat-expanded' : ''}`;
+
   return (
-    <div className={`chat-panel ${expanded ? 'chat-expanded' : ''}`}>
-      <div className="bg-ink text-white p-4 flex items-center justify-between shadow-sm pr-12">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-full bg-brand/20 border border-brand/40 flex items-center justify-center text-brand">
-            <Bot size={18} />
-          </div>
-          <div>
-            <strong className="block text-sm font-bold">Trợ lý FashionHub</strong>
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-300">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Gợi ý trang phục dành cho bạn</span>
+    <div className={panelClass}>
+      <div
+        className={`bg-ink text-white px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-center justify-between gap-2 border-b border-white/10 shrink-0 ${
+          fullPage ? 'pt-[max(0.75rem,env(safe-area-inset-top))]' : ''
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Quay lại"
+              className="md:hidden w-8 h-8 -ml-1 flex items-center justify-center text-white hover:bg-white/15 active:scale-95 transition shrink-0"
+            >
+              <ArrowLeft size={19} />
+            </button>
+          )}
+          {fullPage ? (
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 bg-brand text-white flex items-center justify-center shrink-0">
+                <Bot size={17} strokeWidth={1.8} />
+              </div>
+              <div className="min-w-0">
+                <strong className="block text-xs font-extrabold uppercase tracking-wider truncate">
+                  FashionHub Bot
+                </strong>
+                <span className="block text-[11px] text-white/65 truncate">
+                  Tư vấn mua sắm & chọn size
+                </span>
+              </div>
             </div>
-          </div>
+          ) : (
+            <Link
+              to="/ai-assistant"
+              onClick={() => onClose?.()}
+              title="Mở toàn màn hình Trợ lý AI"
+              className="flex items-center gap-2.5 min-w-0 group no-underline text-white hover:opacity-90 transition"
+            >
+              <div className="w-8 h-8 bg-brand text-white flex items-center justify-center shrink-0 transition-transform group-hover:scale-105">
+                <Bot size={17} strokeWidth={1.8} />
+              </div>
+              <div className="min-w-0">
+                <strong className="block text-xs font-extrabold uppercase tracking-wider truncate group-hover:underline">
+                  FashionHub Bot
+                </strong>
+                <span className="block text-[11px] text-white/65 truncate">
+                  Tư vấn mua sắm & chọn size
+                </span>
+              </div>
+            </Link>
+          )}
         </div>
-        {messages.length > 0 && (
-          <button
-            type="button"
-            onClick={reset}
-            title="Làm mới cuộc trò chuyện"
-            className="flex items-center gap-1 text-[11px] font-semibold text-slate-300 hover:text-white bg-white/10 hover:bg-white/20 px-2 py-1 rounded-lg transition"
-          >
-            <RotateCcw size={12} />
-            <span className="hidden sm:inline">Làm mới</span>
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={reset}
+              title="Làm mới cuộc trò chuyện"
+              className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-white/80 hover:text-white border border-white/20 hover:border-white/50 px-2.5 py-1.5 transition shrink-0"
+            >
+              <RotateCcw size={12} />
+              <span className="hidden sm:inline">Làm mới</span>
+            </button>
+          )}
+          {onClose && (
+            <button
+              type="button"
+              aria-label="Đóng chat"
+              onClick={onClose}
+              className="w-8 h-8 flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 transition shrink-0"
+            >
+              <X size={18} />
+            </button>
+          )}
+        </div>
       </div>
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0 bg-slate-50/50">
+      <div className="flex-1 overflow-y-auto p-4 space-y-3.5 min-h-0 bg-white">
         {!messages.length && (
-          <div className="text-sm text-slate-600 bg-white p-4 rounded-xl border border-slate-200/80 shadow-sm">
-            <p className="font-bold text-ink mb-1">Xin chào! Mình có thể giúp gì?</p>
-            <p className="text-xs text-slate-500">Hỏi về sản phẩm, chọn size, giao hàng hoặc đổi trả.</p>
+          <div className="text-sm text-[#444] bg-[#fafafa] p-4 border border-[#e5e5e5]">
+            <p className="font-bold text-xs uppercase tracking-wider text-ink mb-1">
+              Xin chào! Mình có thể giúp gì?
+            </p>
+            <p className="text-xs text-[#767676]">
+              Hỏi về sản phẩm, chọn size, giao hàng hoặc đổi trả.
+            </p>
             <div className="flex flex-wrap gap-2 mt-3.5">
               {prompts.map((prompt) => (
                 <button
                   key={prompt}
                   onClick={() => void send(prompt)}
-                  className="border border-brand/30 text-brand bg-white rounded-full px-3 py-1.5 text-xs font-medium hover:bg-orange-50 hover:border-brand transition shadow-sm"
+                  className="border border-[#ccc] text-ink bg-white px-3 py-1.5 text-xs font-medium hover:border-ink hover:bg-[#f4f4f4] transition"
                 >
                   {prompt}
                 </button>
@@ -363,39 +432,39 @@ function ChatPanel({ expanded = false }: { expanded?: boolean }) {
               <FormattedChatMessage content={message.content} sources={message.sources} />
             )}
             {sources.length > 0 && (
-              <section aria-label="Nguồn tham khảo" className="mt-3 pt-2.5 border-t border-slate-200/80 space-y-2 w-full min-w-0 overflow-hidden">
-                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
+              <section aria-label="Nguồn tham khảo" className="mt-3 pt-2.5 border-t border-[#e5e5e5] space-y-2 w-full min-w-0 overflow-hidden">
+                <span className="text-[10px] font-bold text-[#767676] uppercase tracking-wider block">
                   Nguồn tham khảo:
                 </span>
-                <div className="grid grid-cols-1 gap-2 w-full min-w-0">
+                <div className="grid grid-cols-1 gap-1.5 w-full min-w-0">
                   {sources.map((source, idx) => {
                     const cardContent = (
-                      <div className="flex items-center gap-2.5 p-2 rounded-xl bg-white border border-slate-200/90 shadow-sm hover:border-brand/60 hover:bg-orange-50/30 hover:shadow transition-all duration-150 group text-left w-full min-w-0 overflow-hidden box-border">
+                      <div className="flex items-center gap-2.5 p-2 bg-white border border-[#e5e5e5] hover:border-ink transition-colors group text-left w-full min-w-0 overflow-hidden box-border">
                         {source.imageUrl && !inline.has(source) ? (
                           <img
                             src={source.imageUrl}
                             alt={source.title}
-                            className="w-10 h-10 object-cover rounded-lg shrink-0 border border-slate-100 bg-slate-50 shadow-sm group-hover:scale-105 transition-transform duration-200"
+                            className="w-10 h-10 object-cover shrink-0 border border-[#eee] bg-[#f4f4f4]"
                             onError={(e) => {
                               (e.currentTarget as HTMLImageElement).src = '/images/product-placeholder.svg';
                             }}
                           />
                         ) : (
-                          <div className="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center shrink-0 text-slate-400">
-                            <BookOpen size={16} />
+                          <div className="w-10 h-10 bg-[#f4f4f4] border border-[#eee] flex items-center justify-center shrink-0 text-[#767676]">
+                            <BookOpen size={15} strokeWidth={1.7} />
                           </div>
                         )}
                         <div className="min-w-0 flex-1 overflow-hidden">
-                          <p className="text-xs font-bold text-slate-800 truncate group-hover:text-brand transition">
+                          <p className="text-xs font-bold text-ink truncate group-hover:text-brand transition-colors">
                             {source.title}
                           </p>
                           {source.excerpt && (
-                            <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                            <p className="text-[11px] text-[#767676] truncate mt-0.5">
                               {source.excerpt}
                             </p>
                           )}
                         </div>
-                        <div className="text-slate-300 group-hover:text-brand group-hover:translate-x-0.5 transition-all duration-150 shrink-0">
+                        <div className="text-[#999] group-hover:text-ink transition-colors shrink-0">
                           <ChevronRight size={14} />
                         </div>
                       </div>
@@ -431,7 +500,9 @@ function ChatPanel({ expanded = false }: { expanded?: boolean }) {
           void send(input);
           setInput('');
         }}
-        className="border-t p-3 flex gap-2"
+        className={`border-t border-[#e5e5e5] bg-white p-3 flex gap-2 shrink-0 ${
+          fullPage ? 'pb-[max(0.75rem,env(safe-area-inset-bottom))]' : ''
+        }`}
       >
         <input
           aria-label="Nhập câu hỏi"
@@ -449,43 +520,52 @@ function ChatPanel({ expanded = false }: { expanded?: boolean }) {
 }
 export function ChatWidget() {
   const [open, setOpen] = useState(false);
+  const { pathname } = useLocation();
+  if (pathname === '/ai-assistant') return null;
   return (
     <div className="fixed bottom-5 right-5 z-40">
       {open && (
-        <div className="mb-3 shadow-xl relative">
-          <button
-            aria-label="Đóng chat"
-            onClick={() => setOpen(false)}
-            className="absolute right-3 top-4 text-white"
-          >
-            <X size={19} />
-          </button>
-          <ChatPanel />
+        <div className="mb-3 shadow-xl">
+          <ChatPanel onClose={() => setOpen(false)} />
         </div>
       )}
-      <button
-        onClick={() => setOpen(!open)}
-        aria-label={open ? 'Đóng tư vấn' : 'Mở tư vấn mua sắm'}
-        className="chat-fab"
-      >
-        <MessageCircle size={23} />
-        <span className="hidden sm:inline">Tư vấn mua sắm</span>
-      </button>
+      <div className="relative flex justify-end group/fab">
+        {!open && (
+          <span
+            role="tooltip"
+            className="hidden sm:inline-flex items-center whitespace-nowrap bg-ink text-white text-[11px] font-bold uppercase tracking-wider px-2.5 py-1.5 mr-2.5 self-center shadow-md opacity-0 translate-x-1 pointer-events-none group-hover/fab:opacity-100 group-hover/fab:translate-x-0 group-focus-within/fab:opacity-100 group-focus-within/fab:translate-x-0 transition-all duration-200"
+          >
+            Tư vấn mua sắm
+          </span>
+        )}
+        <button
+          onClick={() => setOpen(!open)}
+          aria-label={open ? 'Đóng tư vấn' : 'Mở tư vấn mua sắm'}
+          className="chat-fab"
+        >
+          {open ? <X size={20} /> : <MessageCircle size={22} strokeWidth={1.8} />}
+        </button>
+      </div>
     </div>
   );
 }
 export function ChatPage() {
+  const navigate = useNavigate();
+  const handleBack = () => {
+    if (window.history.length > 1) navigate(-1);
+    else navigate('/');
+  };
   return (
-    <div className="container-shell py-10">
+    <div className="md:container-shell md:py-10">
       <div className="max-w-3xl mx-auto">
-        <div className="mb-6">
+        <div className="hidden md:block mb-6">
           <span className="eyebrow text-brand">TRỢ LÝ MUA SẮM</span>
           <h1 className="text-3xl font-bold">Trợ lý mua sắm</h1>
           <p className="text-slate-500 mt-2">
             Hỏi về sản phẩm, cách phối đồ hoặc chính sách mua hàng.
           </p>
         </div>
-        <ChatPanel expanded />
+        <ChatPanel expanded fullPage onBack={handleBack} />
       </div>
     </div>
   );

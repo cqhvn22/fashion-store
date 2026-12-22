@@ -29,6 +29,8 @@ public class CatalogResource {
     private static final String SOLD_QUANTITY = "(SELECT COALESCE(sum(r.quantity),0) "
             + "FROM inventory_reservations r JOIN product_variants v ON v.id=r.variant_id "
             + "WHERE v.product_id=p.id AND r.status='COMMITTED')";
+    private static final String WEEKLY_JOIN = " LEFT JOIN weekly_product_rank w ON w.product_id=p.id ";
+    private static final String WEEKLY_ORDER = "w.position ASC NULLS LAST,p.created_at DESC,p.id";
     private static final String VISIBLE_CATEGORY_IDS = "WITH RECURSIVE visible AS ("
             + "SELECT id FROM categories WHERE parent_id IS NULL AND is_active=true "
             + "UNION ALL SELECT child.id FROM categories child JOIN visible v ON child.parent_id=v.id "
@@ -253,7 +255,14 @@ public class CatalogResource {
         args.add(seed);
         switch (section == null ? "" : section) {
             case "new" -> poolOrder = " ORDER BY p.created_at DESC, shuffle LIMIT 32";
-            case "popular" -> poolOrder = " ORDER BY sold DESC, shuffle LIMIT 32";
+            case "popular" -> {
+                return Api.ok(Sql.list(database, "SELECT p.id FROM products p" + WEEKLY_JOIN
+                        + "WHERE p.status='ACTIVE' AND p.category_id IN (" + VISIBLE_CATEGORY_IDS + ")"
+                        + " AND EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.id "
+                        + "AND v.is_active AND v.stock_quantity>v.reserved_quantity)"
+                        + " ORDER BY " + WEEKLY_ORDER + " LIMIT ?", limit).stream()
+                        .map(row -> product((UUID) row.get("id"), false)).toList());
+            }
             case "sale" -> scope = " AND EXISTS (SELECT 1 FROM product_variants v "
                     + "JOIN current_variant_prices cp ON cp.variant_id=v.id WHERE v.product_id=p.id "
                     + "AND v.is_active AND cp.effective_price<v.price)";
@@ -448,11 +457,18 @@ public class CatalogResource {
             where.append(" AND EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND lower(v.color)=lower(?) AND v.is_active AND v.stock_quantity>v.reserved_quantity)");
             args.add(color);
         }
-        String base = " FROM products p JOIN categories c ON c.id=p.category_id"
+        boolean weekly = !admin && ("weekly".equals(sort)
+                || (!hasText && (sort == null || sort.isBlank())));
+        String from = " FROM products p JOIN categories c ON c.id=p.category_id";
+        String base = from
                 + (hasText ? ProductSearch.MATCHES : "") + where;
         long total = ((Number) Sql.one(database, "SELECT count(*) AS total" + base,
                 args.toArray()).get("total")).longValue();
-        String order = switch (sort == null ? "" : sort) {
+        if (weekly) {
+            base = from + WEEKLY_JOIN
+                    + (hasText ? ProductSearch.MATCHES : "") + where;
+        }
+        String order = weekly ? WEEKLY_ORDER : switch (sort == null ? "" : sort) {
             case "name_asc" -> "p.name ASC,p.id";
             case "newest" -> "p.created_at DESC,p.id";
             case "bestselling" -> SOLD_QUANTITY + " DESC,p.created_at DESC,p.id";

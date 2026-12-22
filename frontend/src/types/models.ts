@@ -171,6 +171,7 @@ export interface Order {
   discountAmount: number;
   totalAmount: number;
   paymentMethod: 'COD' | 'PAYOS' | 'MOCK_PAYMENT';
+  earnedPoints?: number | null;
   paymentStatus?: 'UNPAID' | 'PENDING' | 'PAID' | 'EXPIRED' | 'CANCELLED';
   checkoutUrl?: string | null;
   status: OrderStatus;

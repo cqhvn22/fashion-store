@@ -33,7 +33,7 @@ try:
     response = client.post("/api/v1/chat", json={
         "conversationId": str(conversation_id), "message": "hello"})
     assert response.status_code == 200, response.text
-    assert response.json()["data"]["content"] == "Hello world", response.text
+    assert response.json()["data"]["answerOrigin"] == "MODEL" and "Hello world" in response.json()["data"]["content"], response.text
     print("Exact hello rule: OK")
 finally:
     if document_id:

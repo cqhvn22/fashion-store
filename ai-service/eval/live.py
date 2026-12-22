@@ -28,7 +28,11 @@ for question, source, expected in cases:
                        else r"(?<!\w)" + re.escape(expected) + r"(?!\w)")
             row["passed"] = row["retrieval"] and bool(re.search(pattern,row["answer"],re.I))
         else:
-            row["passed"] = row["retrieval"] = row["origin"] == expected and not row["sources"]
+            # No matching evidence is still expected, but the model now writes the refusal.
+            row["retrieval"] = expected == "NO_RESULTS" and not row["sources"]
+            row["passed"] = bool(row["retrieval"] and row["origin"] == "MODEL"
+                                 and re.search(r"không thể|chỉ (có thể |hỗ trợ|tư vấn)|ngoài (phạm vi|lĩnh vực)|không hỗ trợ|chưa thể",
+                                               row["answer"], re.I))
     except HTTPError as exc:
         row["status"] = exc.code
     except (URLError, TimeoutError, ValueError, KeyError):

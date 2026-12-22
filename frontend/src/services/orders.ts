@@ -4,7 +4,7 @@ import { endpoints } from './endpoints';
 import { httpClient, useDbOrders } from './httpClient';
 import { getMockProducts, saveMockProducts } from './catalog';
 import { useAuthStore } from '../stores/authStore';
-import { readLocal, writeLocal } from './storage';
+import { createUuid, readLocal, writeLocal } from './storage';
 import { addMockNotification } from './notifications';
 import { formatCurrency, formatOrderStatus } from '../utils/format';
 const key = 'fashionhub_orders';
@@ -139,7 +139,7 @@ export const orderService = {
         paymentMethod: input.paymentMethod ?? 'COD',
         note: input.note,
       }, {
-        headers: { 'Idempotency-Key': input.idempotencyKey ?? crypto.randomUUID() },
+        headers: { 'Idempotency-Key': input.idempotencyKey ?? createUuid() },
       });
       return data.data;
     }

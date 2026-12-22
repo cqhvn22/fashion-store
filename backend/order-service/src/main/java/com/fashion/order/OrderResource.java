@@ -394,7 +394,9 @@ public class OrderResource {
 
     Map<String, Object> order(UUID id, boolean admin) {
         Map<String, Object> row = Sql.one(database,
-                "SELECT id,order_code,user_id,checkout_id,status,payment_method,payment_status,shipping_address::text AS shipping_address,subtotal,shipping_fee,discount_amount,total_amount,note,tier_promotion_id,created_at,updated_at FROM orders WHERE id=?",
+                "SELECT id,order_code,user_id,checkout_id,status,payment_method,payment_status,shipping_address::text AS shipping_address,subtotal,shipping_fee,discount_amount,total_amount,note,tier_promotion_id,created_at,updated_at,"
+                + "(SELECT points FROM loyalty_points WHERE order_id=orders.id) AS earned_points "
+                + "FROM orders WHERE id=?",
                 id);
         Api.require(row != null, 404, "NOT_FOUND", "Không tìm thấy đơn hàng");
         if (!admin) Api.require(userId().equals(row.get("userId")), 403, "FORBIDDEN", "Không có quyền xem đơn");

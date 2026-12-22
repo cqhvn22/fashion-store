@@ -96,4 +96,27 @@ describe('HomeHeroBanner Component', () => {
 
     expect(screen.getByText('02 / 02')).toBeInTheDocument();
   });
+
+  it('không trượt ra ngoài khoảng slide trắng khi kéo hoặc bấm quá nhanh liên tục', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <HomeHeroBanner banners={mockBanners} />
+      </MemoryRouter>,
+    );
+
+    const carousel = container.querySelector('section[aria-label="Banner trang chủ"]');
+    const track = carousel?.querySelector('div.flex.h-full.w-full');
+    expect(carousel).not.toBeNull();
+    expect(track).not.toBeNull();
+
+    for (let i = 0; i < 6; i++) {
+      fireEvent.pointerDown(carousel!, { clientX: 220, clientY: 100, button: 0 });
+      fireEvent.pointerMove(carousel!, { clientX: 100, clientY: 100 });
+      fireEvent.pointerUp(carousel!);
+    }
+
+    // Never goes beyond clone slide index (total + 1 = 3 -> -300%)
+    expect(track!.getAttribute('style')).toContain('calc(-300%');
+    expect(screen.getByText('01 / 02')).toBeInTheDocument();
+  });
 });

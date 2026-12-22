@@ -273,7 +273,7 @@ export function CheckoutPage() {
     return savedAddress;
   };
   const subtotal = cartSubtotal(items);
-  const tierQuote = useQuery({ queryKey: ['loyalty-quote', subtotal], queryFn: () => loyaltyService.quote(subtotal), enabled: useDbOrders && subtotal > 0 });
+  const tierQuote = useQuery({ queryKey: ['loyalty-quote', user?.id, subtotal], staleTime: 0, refetchOnWindowFocus: true, queryFn: () => loyaltyService.quote(subtotal), enabled: useDbOrders && subtotal > 0 });
   const checkoutLocked = isSubmitting || orderRecorded.current;
   const hasStockShortage = items.some((item) => item.quantity > (item.availableStock ?? Infinity));
   const changeQuantity = (item: CartItem, difference: number) => {

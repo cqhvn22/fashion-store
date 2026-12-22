@@ -3,6 +3,7 @@ import { MainLayout, AdminLayout } from '../components/layout';
 import { HomePage, CatalogPage, ProductDetailPage } from '../features/catalog/CatalogPages';
 import { LoginPage, RegisterPage, VerifyEmailPage, ForgotPasswordPage } from '../features/auth/AuthPages';
 import { QrApprovalPage } from '../features/auth/QrLogin';
+import { QrScanPage } from '../features/auth/QrScanPage';
 import { CartPage, CheckoutPage, PaymentReturnPage, SuccessPage } from '../features/checkout/CheckoutPages';
 import {
   AddressesPage,
@@ -106,6 +107,7 @@ export function App() {
         <Route path="/payment/cancel" element={<ProtectedRoute><PaymentReturnPage cancelled /></ProtectedRoute>} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/login/qr" element={<QrApprovalPage />} />
+        <Route path="/login/qr/scan" element={<QrScanPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />

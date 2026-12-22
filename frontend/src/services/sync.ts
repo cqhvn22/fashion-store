@@ -22,6 +22,8 @@ export function setupGlobalSync(queryClient: QueryClient): () => void {
     if (!key) return;
 
     if (key === 'fashionhub_orders') {
+      void queryClient.invalidateQueries({ queryKey: ['loyalty'] });
+      void queryClient.invalidateQueries({ queryKey: ['loyalty-quote'] });
       void queryClient.invalidateQueries({ queryKey: ['featured-categories'] });
       void queryClient.invalidateQueries({ queryKey: ['order'] });
       void queryClient.invalidateQueries({ queryKey: ['orders'] });
