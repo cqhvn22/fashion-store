@@ -2,7 +2,7 @@
 
 ## Chuẩn bị trước buổi bảo vệ
 
-Dùng bản sao dành cho demo. Làm theo [INSTALL](INSTALL.md) và [CICD](CICD.md). Chuẩn bị tài khoản USER, ADMIN, dữ liệu thử và backup. Chạy scripts/seed-demo.ps1 trên máy demo. Đảm bảo nhánh triển khai đã có bản V1 gồm cả frontend đọc lowStock tùy chọn. Chờ lần CD đầu thành công, đối chiếu version với git rev-parse HEAD, kiểm tra git status sạch. Nếu dùng runner, dùng cùng FASHION_ENV và FASHION_STATE cho lệnh thủ công. Mở sẵn trang sản phẩm, Grafana và Actions. Không chạy k6 cùng buổi demo.
+Dùng bản sao dành cho demo. Làm theo [INSTALL](INSTALL.md) và [CICD](CICD.md). Chuẩn bị tài khoản USER, ADMIN, dữ liệu thử và backup. Kiểm tra kết quả nạp mẫu trong nhật ký demo-seed. Đảm bảo nhánh triển khai đã có bản V1 gồm cả frontend đọc lowStock tùy chọn. Chờ lần CD đầu thành công, đối chiếu version với git rev-parse HEAD, kiểm tra git status sạch. Nếu dùng runner, dùng cùng FASHION_ENV và FASHION_STATE cho lệnh thủ công. Mở sẵn trang sản phẩm, Grafana và Actions. Không chạy k6 cùng buổi demo.
 
 ## 0–2 phút · Phân rã nghiệp vụ
 

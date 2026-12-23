@@ -22,10 +22,25 @@ Chỉ chạy setup khi chuẩn bị máy. Nó sinh các khóa nội bộ, JWK v�
 pwsh -File scripts/setup/start-ollama-rag.ps1 -ModelsPath "$HOME/Fashion-OllamaModels"
 pwsh -File scripts/start.ps1 -Build
 pwsh -File scripts/health-check.ps1
-pwsh -File scripts/seed-demo.ps1
 ```
 
-Chỉ seed trên máy demo. Script thêm một sản phẩm có ba biến thể, giữ nguyên dữ liệu cùng ID. Với database trống, có thể nạp bộ 13 mẫu bằng scripts/seed/catalog-demo.ps1 sau khi đọc tham số của script. Bộ đánh giá AI dùng các mã ATINO nên cần danh mục ATINO tương ứng. Đọc scripts/seed/activate-atino-catalog.sql trước khi dùng trên máy trống vì script thay đổi trạng thái hiển thị sản phẩm. Không dùng thao tác đó trên cửa hàng đang bán.
+## Dữ liệu mẫu lần đầu
+
+Mặc định `FASHIONHUB_DEMO=true` dành cho máy demo. Đặt `FASHIONHUB_DEMO=false` trong `.env` trước khi tạo volume PostgreSQL cho môi trường thật. Không mở máy demo ra Internet. Môi trường lab tắt nạp mẫu để giữ bộ kiểm thử độc lập.
+
+Lần đầu chạy toàn bộ Compose, PostgreSQL đánh dấu các database mới. Sau khi Flyway tạo bảng, `demo-seed` nạp dữ liệu theo từng giao dịch và thoát với mã 0. Mỗi database ghi nhận hoàn tất trong cùng giao dịch với dữ liệu. Nếu một bước bị gián đoạn, chạy lại lệnh `up` để tiếp tục. AI Service khởi động sau đó, tự tạo tài liệu chính sách và đồng bộ danh mục. Muốn lập chỉ mục vector cần Ollama và mô hình embedding như hướng dẫn trên.
+
+Bộ mẫu có 280 sản phẩm, 814 ảnh, 3.234 biến thể, 2 banner, khuyến mãi, tồn kho, 20 khách hàng, 120 đơn COD, 48 đánh giá, 96 giao dịch tích điểm, sổ địa chỉ, giỏ hàng, yêu thích và thông báo trong ứng dụng. Các đơn được tạo nội bộ, không gửi mail hay gọi PayOS.
+
+Đăng nhập bằng `customer@example.invalid` hoặc `admin@example.invalid`. Nếu đã cấu hình `ADMIN_EMAIL` và `ADMIN_PASSWORD`, sử dụng admin đó thay cho admin mẫu và bỏ qua lệnh đọc mật khẩu admin. Mật khẩu ngẫu nhiên được lưu riêng trong volume `demo_credentials`. Chạy tại thư mục gốc trên máy demo và giữ kín kết quả.
+
+```powershell
+docker compose --env-file .env -f infrastructure/docker/compose.yaml logs demo-seed
+docker compose --env-file .env -f infrastructure/docker/compose.yaml run --rm -T --no-deps --entrypoint cat demo-seed /credentials/customer
+docker compose --env-file .env -f infrastructure/docker/compose.yaml run --rm -T --no-deps --entrypoint cat demo-seed /credentials/admin
+```
+
+Volume cũ không có dấu khởi tạo hoặc đã nạp xong sẽ được bỏ qua, kể cả khi xóa hết sản phẩm. Đổi biến cấu hình sau đó không tự thêm hoặc xóa dữ liệu. CI/CD chỉ gọi bước này khi khởi tạo hệ thống chưa có ứng dụng. Không dùng `down -v` để cập nhật vì lệnh đó xóa volume. Các lệnh thủ công trong `scripts/seed` có thể sửa dữ liệu và không cần chạy trong quy trình thông thường.
 
 ## Điểm truy cập
 

@@ -6,11 +6,12 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-fashion}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      FASHIONHUB_DEMO: ${FASHIONHUB_DEMO:-true}
       POSTGRES_DB: ${POSTGRES_DB:-fashion}
     ports: ["15432:5432"]
     volumes: ["postgres_data:/var/lib/postgresql/data", "../postgres/init:/docker-entrypoint-initdb.d:ro"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fashion} -d ${POSTGRES_DB:-fashion}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-fashion} -d ${POSTGRES_DB:-fashion}"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -130,6 +131,24 @@ services:
       kafka: {condition: service_started}
       auth-service: {condition: service_started}
     ports: ["8084:8084"]
+  demo-seed:
+    image: postgres:17-alpine
+    restart: "no"
+    depends_on:
+      postgres: {condition: service_healthy}
+      auth-service: {condition: service_started}
+      catalog-service: {condition: service_started}
+      order-service: {condition: service_started}
+      notification-service: {condition: service_started}
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-fashion}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+    volumes:
+      - ../../scripts/seed:/seed:ro
+      - demo_credentials:/credentials
+    entrypoint: ["sh", "/seed/first-run/run.sh"]
   ai-service:
     build: ../../ai-service
     environment:
@@ -150,8 +169,10 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       catalog-service: {condition: service_started}
+      demo-seed: {condition: service_completed_successfully}
     ports: ["8000:8000"]
 volumes:
+  demo_credentials:
   postgres_data:
   kafka_data:
   catalog_media:

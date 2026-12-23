@@ -2,7 +2,10 @@
 -- Giữ sản phẩm cũ để đơn hàng/đánh giá đã tạo vẫn có thể tra cứu.
 \set ON_ERROR_STOP on
 
+\if :{?first_run}
+\else
 BEGIN;
+\endif
 INSERT INTO categories (id, name, slug, description, is_active)
 VALUES
   (md5('fashion-category:ao-nam')::uuid, 'Áo nam', 'ao-nam', 'Áo nam ATINO', true),
@@ -10,11 +13,16 @@ VALUES
   (md5('fashion-category:ao-khoac')::uuid, 'Áo khoác', 'ao-khoac', 'Áo khoác ATINO', true),
   (md5('fashion-category:phu-kien')::uuid, 'Phụ kiện', 'phu-kien', 'Phụ kiện ATINO', true)
 ON CONFLICT (slug) DO UPDATE SET is_active = true;
-COMMIT;
+-- V6.1 reserves these IDs for the homepage on empty databases.
+UPDATE categories c SET slug=v.slug, parent_id=md5('fashion-category:'||v.root)::uuid, is_active=true
+FROM (VALUES ('bootstrap-polo-9a371f76','ao-polo','ao-nam'),
+             ('bootstrap-short-90eae78b','quan-short','quan')) v(placeholder,slug,root)
+WHERE c.slug=v.placeholder AND c.id=md5('fashion-category:'||v.slug)::uuid;
 
+\set nested_import true
 \ir atino-catalog.sql
+\unset nested_import
 
-BEGIN;
 -- Chỉ ẩn sản phẩm mẫu khỏi cửa hàng; không xóa dữ liệu đang được đơn hàng tham chiếu.
 UPDATE products SET status = 'INACTIVE', updated_at = now()
 WHERE brand IS DISTINCT FROM 'ATINO' AND status = 'ACTIVE';
@@ -63,7 +71,10 @@ UPDATE home_banners SET
   link_url = '/products', button_label = 'Xem sản phẩm',
   is_active = true, updated_at = now()
 WHERE id = 'a2222222-2222-4222-8222-222222222222';
+\if :{?first_run}
+\else
 COMMIT;
+\endif
 
 SELECT 'active_atino_products' AS metric, count(*) AS total
 FROM products WHERE brand = 'ATINO' AND status = 'ACTIVE'

@@ -78,6 +78,11 @@ try {
         & ./scripts/backup-db.ps1
     }
     $switched=$true
+    # --no-deps bypasses the normal first-run gate. Only bootstrap a new stack.
+    if ($last -eq 'bootstrap' -and $old.Count -eq 0) {
+        Invoke-Stack -f "$state/candidate.json" up -d --no-deps --no-build --pull never auth-service catalog-service order-service notification-service
+        Invoke-Stack -f "$state/candidate.json" run --rm --no-deps -T demo-seed
+    }
     Invoke-Stack -f "$state/candidate.json" up -d --no-deps --no-build --pull never @changed
     if ('api-gateway' -in $changed -and 'frontend' -notin $changed) {
         Invoke-Stack exec -T frontend nginx -s reload

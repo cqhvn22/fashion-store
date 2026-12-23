@@ -250,7 +250,7 @@ def main():
     os.makedirs(os.path.dirname(out_sql), exist_ok=True)
     with open(out_sql, "w", encoding="utf-8") as f:
         f.write("-- ATINO Product & Category Seed for PostgreSQL\n")
-        f.write("\\set ON_ERROR_STOP on\nBEGIN;\n\n")
+        f.write("\\set ON_ERROR_STOP on\n\\if :{?nested_import}\n\\else\nBEGIN;\n\\endif\n\n")
 
         # Insert categories
         f.write("-- Categories\n")
@@ -305,7 +305,7 @@ def main():
                         f"FROM products p WHERE p.slug = '{p_slug}'\n"
                         f"ON CONFLICT (sku) DO NOTHING;\n")
 
-        f.write("\nCOMMIT;\n")
+        f.write("\n\\if :{?nested_import}\n\\else\nCOMMIT;\n\\endif\n")
     print(f"Wrote SQL file to {out_sql}")
 
 if __name__ == "__main__":

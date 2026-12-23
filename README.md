@@ -23,7 +23,13 @@ Trong frontend Docker, đăng ký tài khoản mới tại `/register`, sau đó
 
 ## Dữ liệu thử nghiệm
 
-Sau khi PostgreSQL và Catalog chạy, nạp bộ ATINO từ `ai-service/atino_products.xlsx` bằng `pwsh -File scripts/seed/activate-atino.ps1` (mặc định project Compose `fashionhub`; có thể truyền `-ProjectName <tên>`). Script nạp 280 sản phẩm, 814 ảnh và 3.234 biến thể vào `fashion_catalog`, kích hoạt 4 danh mục gốc ATINO và cập nhật banner trang chủ. Dữ liệu demo cũ được chuyển sang trạng thái không bán để giữ tham chiếu của đơn hàng và đánh giá trước đó. Chạy lại không tạo bản ghi trùng.
+Khi chạy toàn bộ Docker Compose lần đầu với volume PostgreSQL mới, `demo-seed` tự nạp bộ ATINO, tài khoản, đơn hàng, đánh giá và ưu đãi. Các lần cập nhật giữ nguyên dữ liệu. Đặt `FASHIONHUB_DEMO=false` **trước lần khởi tạo đầu tiên** nếu triển khai thật. Xem [cách lấy tài khoản mẫu và kiểm tra kết quả](docs/INSTALL.md#dữ-liệu-mẫu-lần-đầu).
+
+```powershell
+pwsh -File scripts/setup.ps1
+docker compose --env-file .env -f infrastructure/docker/compose.yaml up -d --build
+```
+
 
 Frontend tại `localhost:5173` lấy danh mục, sản phẩm và banner từ PostgreSQL qua Gateway theo `frontend/.env.development`. Có thể kiểm tra `http://localhost:8080/api/v1/products?category=ao-nam`. Trong admin, ảnh sản phẩm và banner được tải lên Catalog service (JPG/PNG/WebP, tối đa 5 MB/ảnh), lưu tại volume Docker `catalog_media`; cơ sở dữ liệu lưu URL và ảnh chính. Banner đang hoạt động tự chuyển trên trang chủ.
 

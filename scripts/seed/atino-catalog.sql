@@ -1,6 +1,9 @@
 -- ATINO Product & Category Seed for PostgreSQL
 \set ON_ERROR_STOP on
+\if :{?nested_import}
+\else
 BEGIN;
+\endif
 
 -- Categories
 INSERT INTO categories (id, parent_id, name, slug, description, is_active)
@@ -21229,4 +21232,7 @@ SELECT md5('fashion-var:AT-2000175209282-4-Freesize')::uuid, p.id, 'AT-200017520
 FROM products p WHERE p.slug = 'tat-ngan-co-5.9600-p32547856'
 ON CONFLICT (sku) DO NOTHING;
 
+\if :{?nested_import}
+\else
 COMMIT;
+\endif

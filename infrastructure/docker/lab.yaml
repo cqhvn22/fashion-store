@@ -23,6 +23,7 @@ services:
     image: fashionhub-frontend:latest
     ports: !override []
   postgres:
+    environment: {FASHIONHUB_DEMO: "false"}
     ports: !override []
   kafka:
     ports: !override []
