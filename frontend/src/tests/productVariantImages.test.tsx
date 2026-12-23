@@ -34,7 +34,7 @@ describe('ảnh theo biến thể', () => {
       </QueryClientProvider>
     </MemoryRouter>);
 
-    await screen.findByRole('heading', { name: product.name, level: 1 });
+    await screen.findByRole('heading', { name: 'Áo Nỉ Basic Vải Xốp Loose', level: 1 });
     expect(screen.getByTestId('product-main-image')).toHaveAttribute('src', '/black-front.jpg');
     fireEvent.click(screen.getByRole('button', { name: /^Trắng$/ }));
     expect(screen.getByTestId('product-main-image')).toHaveAttribute('src', '/white-front.jpg');
@@ -110,7 +110,7 @@ describe('ảnh theo biến thể', () => {
       </MemoryRouter>
     );
 
-    await screen.findByRole('heading', { name: product.name, level: 1 });
+    await screen.findByRole('heading', { name: 'Áo Nỉ Basic Vải Xốp Loose', level: 1 });
 
     // Kiểm tra tất cả các nút xem ảnh ở thanh bên trái
     expect(screen.getByRole('button', { name: 'Xem ảnh 1' })).toBeInTheDocument();

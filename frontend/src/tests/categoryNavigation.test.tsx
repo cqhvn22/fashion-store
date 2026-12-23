@@ -36,7 +36,7 @@ describe('Chuyển danh mục trong CatalogPage', () => {
 
     // Kiểm tra sản phẩm thuộc danh mục Phụ kiện xuất hiện
     await waitFor(() => {
-      expect(screen.getByText('Dép Da 1.9801')).toBeInTheDocument();
+      expect(screen.getByText('Dép Da', { selector: 'a[href="/products/dep-da-1.9801-p37937635"]' })).toBeInTheDocument();
     });
   });
 

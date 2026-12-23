@@ -84,7 +84,7 @@ describe('Chức năng phóng to & xem trước ảnh sản phẩm (Image Lightb
       </MemoryRouter>
     );
 
-    await screen.findByRole('heading', { name: product.name, level: 1 });
+    await screen.findByRole('heading', { name: 'Áo Nỉ Basic Vải Xốp Loose', level: 1 });
 
     // Ban đầu lightbox chưa mở
     expect(screen.queryByRole('dialog', { name: 'Xem ảnh sản phẩm' })).not.toBeInTheDocument();
