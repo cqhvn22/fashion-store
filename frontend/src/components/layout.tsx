@@ -1,4 +1,5 @@
-import { Sun as ThemeSun } from 'lucide-react';
+import { MessengerProvider } from '../features/chat/Messenger';
+import { MessageCircleMore, Sun as ThemeSun } from 'lucide-react';
 import { AppearancePicker } from '../features/season/AppearancePicker';
 import { themeStyle } from '../features/season/appearance';
 import { SeasonFx } from '../features/season/SeasonFx';
@@ -962,6 +963,7 @@ export function MainLayout() {
   const isFullPageChat = location.pathname === '/ai-assistant';
 
   return (
+    <MessengerProvider>
     <div className="shopfront min-h-screen flex flex-col bg-white" data-season={active.key ?? undefined} data-season-kind={active.season?.kind}
       data-checkout={isCheckout || undefined} data-effects={effects && !isCheckout ? undefined : 'off'} data-font={appearance?.font}
       style={active.key && appearance ? themeStyle(active.key, appearance) : undefined}>
@@ -1006,6 +1008,7 @@ export function MainLayout() {
       <ChatWidget />
       <NotificationToast />
     </div>
+    </MessengerProvider>
   );
 }
 
@@ -1024,6 +1027,7 @@ const adminLinks = [
   { to: '/admin/knowledge', label: 'Nội dung trợ lý', icon: Bot },
   { to: '/admin/email', label: 'Chiến dịch email', icon: Mail },
   { to: '/admin/users', label: 'Người dùng', icon: UserRound },
+  { to: '/admin/messenger', label: 'Messenger', icon: MessageCircleMore },
   { to: '/admin/ai-conversations', label: 'Hội thoại', icon: Bot },
   { to: '/admin/reports', label: 'Thống kê', icon: BarChart3 },
 ];

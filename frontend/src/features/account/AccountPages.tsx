@@ -1,3 +1,4 @@
+import { MessengerLink } from '../chat/Messenger';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
@@ -609,6 +610,7 @@ export function OrderDetailPage() {
               <PaymentStatusBadge order={order} />
             </div>
           </div>
+          <MessengerLink orderCode={order.orderCode} />
           <p className="text-sm text-slate-500 mb-6">Đặt ngày {formatDate(order.createdAt)}</p>
           {order.items.map((item) => {
             const productUrl = `/products/${item.productSlug || item.productId}`;

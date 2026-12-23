@@ -1,4 +1,5 @@
 import { refreshShopping, shoppingScope, useShoppingSync } from '../services/shoppingSync';
+import { AdminMessenger } from '../features/admin/AdminMessenger';
 import { AdminSeasons } from '../features/admin/AdminSeasons';
 import { SeasonPage } from '../features/season/SeasonComponents';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
@@ -193,6 +194,7 @@ export function App() {
         <Route path="reviews" element={<AdminReviews />} />
         <Route path="orders/:orderId" element={<AdminOrderDetail />} />
         <Route path="knowledge" element={<AdminKnowledge />} />
+        <Route path="messenger" element={<AdminMessenger />} />
         <Route path="ai-conversations" element={<AdminConversations />} />
         <Route path="reports" element={<AdminReports />} />
         <Route path="users" element={<AdminUsers />} />

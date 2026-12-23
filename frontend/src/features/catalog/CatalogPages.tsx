@@ -1,3 +1,4 @@
+import { MessengerLink } from '../chat/Messenger';
 import { useActiveSeason, type ActiveSeason } from '../season/seasonHooks';
 import { SeasonCover } from '../season/SeasonComponents';
 import { startBuyNow } from '../../utils/buyNow';
@@ -1766,6 +1767,7 @@ export function ProductDetailPage() {
             </div>
           </div>
 
+          <MessengerLink productSlug={product.slug} />
           {/* LifeWear Commitments */}
           <div className="border-t border-[#eee] mt-6 pt-5 space-y-2.5 text-xs text-[#555]">
             <p className="flex items-center gap-2">

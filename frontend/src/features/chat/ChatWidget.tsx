@@ -1,3 +1,4 @@
+import { MessengerLink } from '../chat/Messenger';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeft,
@@ -396,6 +397,7 @@ function ChatPanel({
           )}
         </div>
       </div>
+      <MessengerLink />
       <div className="flex-1 overflow-y-auto p-4 space-y-3.5 min-h-0 bg-white">
         {!messages.length && (
           <div className="text-sm text-[#444] bg-[#fafafa] p-4 border border-[#e5e5e5]">
