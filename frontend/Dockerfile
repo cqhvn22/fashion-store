@@ -11,7 +11,9 @@ ENV VITE_USE_DB_ORDERS=$VITE_USE_DB_ORDERS
 ENV VITE_USE_DB_AI=$VITE_USE_DB_AI
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 COPY package*.json ./
-RUN npm ci
+# A reset during a tarball download can abort npm ci even after fetch retries.
+RUN --mount=type=cache,id=fashionhub-npm,target=/root/.npm,sharing=locked \
+    npm ci --prefer-offline || (sleep 5 && npm ci --prefer-offline)
 COPY . .
 RUN npm run build
 FROM nginx:1.27-alpine
