@@ -11,6 +11,7 @@ import { StarRating } from './ProductReviews';
 export function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {
   const liked = useWishlistStore((state) => state.ids.includes(product.id));
   const toggle = useWishlistStore((state) => state.toggle);
+  const [preview, setPreview] = useState(false);
   const [heartBurst, setHeartBurst] = useState(0);
 
   // Extract unique colors with their hex code and optional preview image
@@ -69,6 +70,7 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
   return (
     <article
       className="product-card group card-stagger"
+      onPointerEnter={e => { if (e.pointerType === "mouse") setPreview(true); }}
       style={{ animationDelay: `${Math.min(index, 11) * 45}ms` }}
     >
       {/* Product Image Wrapper with 3:4 ratio */}
@@ -90,12 +92,13 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
           />
 
           {/* Secondary Cross-fade Image (Model or alternate angle) */}
-          {secondaryImage && secondaryImage !== primaryImage && (
+          {preview && secondaryImage && secondaryImage !== primaryImage && (
             <img
+              key={"preview-" + secondaryImage}
               src={getCardImageUrl(secondaryImage)}
               alt=""
               loading="lazy"
-              onError={(e) => showOriginalOrPlaceholder(e, secondaryImage)}
+              onError={(e) => { e.currentTarget.hidden = true; }}
               className="absolute inset-0 w-full h-full object-cover opacity-0 group-hover:opacity-100 transition-opacity duration-400"
             />
           )}
@@ -146,13 +149,13 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
         )}
 
         {/* Hover Quick Add Overlay */}
-        <div className="absolute inset-x-0 bottom-0 z-10 p-2.5 opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 focus-within:opacity-100 focus-within:translate-y-0 transition-all duration-200 ease-out">
+        <div className="product-actions absolute inset-x-0 bottom-0 z-10 p-2 grid grid-cols-2 gap-1 lg:[@media(hover:hover)]:opacity-0 lg:[@media(hover:hover)]:translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 focus-within:opacity-100 focus-within:translate-y-0 transition-all duration-200 ease-out">
           <ProductQuickAdd product={product} preferredColor={selectedColor} overlay />
         </div>
       </div>
 
       {/* Product Details */}
-      <div className="pt-3 pb-4">
+      <div className="product-card-info pt-3 pb-4">
         {/* Color / Variant Swatches with thumbnails */}
         {colorList.length > 0 && (
           <div className="flex items-center gap-2.5 mb-2.5 overflow-x-auto px-1.5 py-1.5 scrollbar-none">
@@ -187,14 +190,7 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
                         alt={color.name}
                         className="w-full h-full object-cover object-top transition-transform duration-200 group-hover/swatch:scale-110"
                         loading="lazy"
-                        onError={(e) => {
-                          const target = e.currentTarget;
-                          if (color.imageUrl && target.getAttribute('src') !== color.imageUrl && target.style.display !== 'none') {
-                            target.src = color.imageUrl;
-                          } else {
-                            target.style.display = 'none';
-                          }
-                        }}
+                        onError={(e) => showOriginalOrPlaceholder(e, color.imageUrl)}
                       />
                     ) : null}
                     <span
@@ -247,7 +243,7 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
         </div>
 
         {/* Rating and Sold */}
-        <div className="flex items-center justify-between gap-2 text-[11px] text-[#767676] mt-2 pt-2 border-t border-[#f0f0f0]">
+        <div className="product-card-stats flex items-center justify-between gap-2 text-[11px] text-[#767676] mt-2 pt-2 border-t border-[#f0f0f0]">
           <span className="flex items-center gap-1 font-medium min-w-0">
             <StarRating value={product.ratingAverage} size={11} />
             <span className="tabular-nums">({product.reviewCount})</span>

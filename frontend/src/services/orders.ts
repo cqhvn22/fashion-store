@@ -129,12 +129,14 @@ export const orderService = {
     address: Address;
     note?: string;
     idempotencyKey?: string;
+    fromCart?: boolean;
     paymentMethod?: 'COD' | 'PAYOS';
   }): Promise<Order> {
     if (useDbOrders) {
       const { data } = await httpClient.post<{ data: Order }>(endpoints.orders, {
         items: input.items.map((item) => ({ variantId: item.variantId, quantity: item.quantity,
           expectedUnitPrice: item.unitPrice })),
+        fromCart: input.fromCart,
         shippingAddress: input.address,
         paymentMethod: input.paymentMethod ?? 'COD',
         note: input.note,
@@ -186,7 +188,7 @@ export const orderService = {
         return sum + (variant?.price ?? item.unitPrice ?? 0) * item.quantity;
       }, 0),
       now = new Date().toISOString();
-    const id = crypto.randomUUID();
+    const id = createUuid();
     const order: Order = {
       id,
       orderCode: `FH-${Date.now()}`,
@@ -201,9 +203,9 @@ export const orderService = {
               (!item.size || entry.size === item.size),
           );
         return {
-          id: crypto.randomUUID(),
+          id: createUuid(),
           productId: item.productId,
-          productSlug: product?.slug || (item as any).productSlug,
+          productSlug: product?.slug || item.productSlug,
           variantId: item.variantId,
           productName: item.productName,
           sku: variant?.sku ?? '',

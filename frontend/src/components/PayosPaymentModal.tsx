@@ -70,5 +70,5 @@ export function PayosPaymentModal({ orderId, onClose }: { orderId: string; onClo
       </div>
       {!paid && !expired && <p className="mt-4 text-center text-xs text-slate-500">Đóng cửa sổ này không hủy đơn hàng. Bạn có thể mở lại từ chi tiết đơn.</p>}
     </div>
-  </div>, document.body);
+  </div>, document.querySelector('.shopfront[data-season]') ?? document.body);
 }

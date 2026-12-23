@@ -1,36 +1,29 @@
+import { clearBuyNow, readBuyNow } from '../../utils/buyNow';
+import { flushShopping, consumeCart } from '../../services/shoppingSync';
+import { createUuid } from '../../services/storage';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, MapPin, Minus, Plus, Trash2 } from 'lucide-react';
+import { Banknote, CheckCircle2, Minus, QrCode, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { z } from 'zod';
 import { EmptyState, PageHeading } from '../../components/common';
-import { ProvinceWardFields, isValidDivision } from '../../components/ProvinceWardFields';
+import { checkoutSchema, DeliveryFields, type AddressType, type CheckoutValues } from './DeliveryFields';
+import { AddressDialog, SavedAddressCard, typeKey, type AddressModal } from './SavedAddressCard';
 import { orderService, paymentMethodLabel, shippingFeeFor } from '../../services/orders';
 import { loyaltyService } from '../../services/loyalty';
 import { productService } from '../../services/catalog';
 import { useAuthStore } from '../../stores/authStore';
 import { useCartStore } from '../../stores/cartStore';
 import { cartSubtotal, formatCurrency } from '../../utils/format';
-import { getCardImageUrl, showProductPlaceholder } from '../../utils/images';
+import { getCardImageUrl, showOriginalOrPlaceholder } from '../../utils/images';
 import { useQuery } from '@tanstack/react-query';
-import { readLocal } from '../../services/storage';
+import { readLocal, writeLocal } from '../../services/storage';
 import { readCheckoutDraft, saveCheckoutDraft } from '../../services/checkoutDraft';
 import { addressService, sameAddress } from '../../services/addresses';
 import { PayosPaymentModal } from '../../components/PayosPaymentModal';
 import { useDbAuth, useDbCatalog, useDbOrders } from '../../services/httpClient';
 import type { Address, CartItem, Product } from '../../types/models';
-const checkoutSchema = z.object({
-  recipientName: z.string().trim().min(2, 'Vui lòng nhập họ tên').max(150, 'Họ tên tối đa 150 ký tự'),
-  phone: z.string().regex(/^0\d{9}$/, 'Số điện thoại phải có 10 chữ số'),
-  province: z.string().min(2, 'Chọn tỉnh/thành phố'),
-  ward: z.string().min(2, 'Chọn phường/xã'),
-  detail: z.string().trim().min(5, 'Nhập địa chỉ chi tiết').max(300, 'Địa chỉ tối đa 300 ký tự'),
-  note: z.string().max(1000, 'Ghi chú tối đa 1000 ký tự').optional(),
-}).refine((value) => isValidDivision(value.province, value.ward), {
-  path: ['ward'], message: 'Chọn phường/xã thuộc tỉnh/thành phố đã chọn',
-});
 export function CartPage() {
   const items = useCartStore((state) => state.items);
   const update = useCartStore((state) => state.updateQuantity);
@@ -71,14 +64,7 @@ export function CartPage() {
                   <img
                     src={getCardImageUrl(item.imageUrl)}
                     alt={item.productName}
-                    onError={(e) => {
-                      const target = e.currentTarget;
-                      if (item.imageUrl && target.src !== item.imageUrl) {
-                        target.src = item.imageUrl;
-                      } else {
-                        showProductPlaceholder(e);
-                      }
-                    }}
+                    onError={(e) => showOriginalOrPlaceholder(e, item.imageUrl)}
                     className="w-20 h-24 md:w-28 md:h-32 object-cover rounded"
                   />
                 </Link>
@@ -171,9 +157,11 @@ function applyCatalogToCheckout(items: CartItem[], products?: Product[]) {
 }
 
 export function CheckoutPage() {
-  const [checkoutItems, setCheckoutItems] = useState(
-    () => useCartStore.getState().items.filter((item) => item.selected),
-  );
+  const [params] = useSearchParams();
+  const immediate = params.get('mode') === 'buy-now';
+  const [buyDraft] = useState(() => immediate ? readBuyNow(params.get('draft')) : null);
+  const [checkoutItems, setCheckoutItems] = useState(() =>
+    immediate ? (buyDraft ? [buyDraft.item] : []) : useCartStore.getState().items.filter(item => item.selected));
   const productIds = [...new Set(checkoutItems.map((item) => item.productId))];
   const {
     data: currentProducts,
@@ -197,7 +185,7 @@ export function CheckoutPage() {
   const submittingOrder = useRef(false);
   const orderRecorded = useRef(false);
   const addressPrefilled = useRef(false);
-  const checkoutKey = useRef(crypto.randomUUID());
+  const checkoutKey = useRef(buyDraft?.id ?? createUuid());
   const { data: addresses = [], isLoading: addressesLoading, error: addressesError } = useQuery({
     queryKey: ['addresses', user?.id],
     queryFn: () => addressService.list(user!.id),
@@ -209,16 +197,7 @@ export function CheckoutPage() {
       )
     : undefined;
   const draft = user && !useDbAuth ? readCheckoutDraft(user.id) : null;
-  const {
-    register,
-    handleSubmit,
-    watch,
-    reset,
-    setValue,
-    getValues,
-    trigger,
-    formState: { errors, isSubmitting },
-  } = useForm<z.infer<typeof checkoutSchema>>({
+  const form = useForm<CheckoutValues>({
     resolver: zodResolver(checkoutSchema),
     defaultValues: {
       recipientName: draft?.recipientName ?? saved?.recipientName ?? user?.fullName ?? '',
@@ -229,6 +208,7 @@ export function CheckoutPage() {
       note: draft?.note ?? '',
     },
   });
+  const { register, handleSubmit, watch, reset, getValues, trigger, formState: { errors, isSubmitting } } = form;
   useEffect(() => {
     if (!user || useDbAuth) return;
     const subscription = watch((value) => {
@@ -243,38 +223,68 @@ export function CheckoutPage() {
     });
     return () => subscription.unsubscribe();
   }, [user, watch]);
-  useEffect(() => {
-    if (!addresses.length || addressPrefilled.current) return;
-    addressPrefilled.current = true;
-    const address = addresses.find((item) => item.isDefault) ?? addresses[0];
-    const current = getValues();
-    reset({
-      recipientName: current.recipientName || address.recipientName,
-      phone: current.phone || address.phone,
-      province: current.province || address.province,
-      ward: current.ward || address.ward,
-      detail: current.detail || address.detail,
-      note: current.note,
-    });
+  const [addressType, setAddressType] = useState<AddressType>('Nhà riêng');
+  const [savingAddress, setSavingAddress] = useState(false);
+  const defaultAddress = addresses.find(item => item.isDefault) ?? addresses[0];
+  const [modal, setModal] = useState<AddressModal | null>(null);
+  const [temporaryAddress, setTemporaryAddress] = useState<Address>();
+  const selectedAddress = temporaryAddress ?? addresses.find(item => item.id === selectedAddressId);
+  const chooseAddress = (address: Address) => {
+    const { recipientName, phone, province, ward, detail } = address;
+    reset({ recipientName, phone, province, ward, detail, note: getValues('note') });
+    setTemporaryAddress(address.id ? undefined : address);
     setSelectedAddressId(address.id ?? '');
-  }, [addresses, getValues, reset]);
-  const saveCurrentAddress = async (address: Address) => {
-    if (!user) return;
-    const existing = addresses.find((item) => sameAddress(item, address));
-    if (existing) {
-      setSelectedAddressId(existing.id ?? '');
-      return existing;
+    setSaveSuccess('');
+    setModal(null);
+  };
+  useEffect(() => {
+    if (addressesLoading || !user) return;
+    // A refresh may update a saved address, but must never replace a new address being typed.
+    const address = addressPrefilled.current ? selectedAddress : defaultAddress;
+    addressPrefilled.current = true;
+    if (!address) return;
+    if (!sameAddress(address, getValues())) {
+      const { recipientName, phone, province, ward, detail } = address;
+      reset({ recipientName, phone, province, ward, detail, note: getValues('note') });
     }
-    const savedAddress = await addressService.save(user.id, {
-      ...address, isDefault: addresses.length === 0,
-    });
-    await client.invalidateQueries({ queryKey: ['addresses', user.id] });
-    setSelectedAddressId(savedAddress.id ?? '');
-    return savedAddress;
+    setSelectedAddressId(address.id ?? '');
+  }, [addressesLoading, defaultAddress, selectedAddress, user, getValues, reset]);
+  const saveCurrentAddress = async (address: Address, type = addressType) => {
+    if (!user) throw new Error('Vui lòng đăng nhập lại.');
+    const existing = address.id ? undefined : addresses.find(item => sameAddress(item, address));
+    const savedAddress = existing && (!address.isDefault || existing.isDefault) ? existing :
+      await addressService.save(user.id, {
+        ...address, id: address.id ?? existing?.id,
+        isDefault: address.isDefault ?? !addresses.length,
+      });
+    if (savedAddress.id) writeLocal(typeKey(user.id, savedAddress.id), type);
+    const key = ['addresses', user.id];
+    await client.cancelQueries({ queryKey: key });
+    client.setQueryData<Address[]>(key, (previous = []) => [
+      savedAddress,
+      ...previous.filter(item => item.id !== savedAddress.id)
+        .map(item => savedAddress.isDefault ? { ...item, isDefault: false } : item),
+    ]);
+    void client.invalidateQueries({ queryKey: key });
+    addressPrefilled.current = true;
+    if (submittingOrder.current) setSelectedAddressId(savedAddress.id ?? '');
+    else chooseAddress(savedAddress);
+  };
+  const saveNewAddress = async () => {
+    if (!await trigger(['recipientName', 'phone', 'province', 'ward', 'detail'], { shouldFocus: true })) return;
+    setServerError('');
+    setSavingAddress(true);
+    try {
+      const { recipientName, phone, province, ward, detail } = getValues();
+      await saveCurrentAddress({ recipientName: recipientName.trim(), phone, province, ward, detail: detail.trim() });
+      setSaveSuccess('Đã lưu địa chỉ vào sổ địa chỉ.');
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : 'Không lưu được địa chỉ.');
+    } finally { setSavingAddress(false); }
   };
   const subtotal = cartSubtotal(items);
   const tierQuote = useQuery({ queryKey: ['loyalty-quote', user?.id, subtotal], staleTime: 0, refetchOnWindowFocus: true, queryFn: () => loyaltyService.quote(subtotal), enabled: useDbOrders && subtotal > 0 });
-  const checkoutLocked = isSubmitting || orderRecorded.current;
+  const checkoutLocked = isSubmitting || orderRecorded.current || savingAddress || addressesLoading;
   const hasStockShortage = items.some((item) => item.quantity > (item.availableStock ?? Infinity));
   const changeQuantity = (item: CartItem, difference: number) => {
     setCheckoutItems((current) => current.map((line) => line.id === item.id
@@ -296,15 +306,14 @@ export function CheckoutPage() {
       </div>
     );
   return (
-    <div className="container-shell py-10">
+    <div className="container-shell checkout-screen py-6 sm:py-9">
       <PageHeading
-        eyebrow="CHECKOUT"
         title="Thanh toán"
-        description="Vui lòng kiểm tra thông tin trước khi đặt hàng."
+        description={immediate ? "Mua ngay · Giỏ hàng của bạn được giữ nguyên." : "Vui lòng kiểm tra thông tin trước khi đặt hàng."}
       />
       <form
         onSubmit={handleSubmit(async ({ note, ...address }) => {
-          if (submittingOrder.current || orderRecorded.current || !items.length) return;
+          if (modal || checkoutLocked || submittingOrder.current || orderRecorded.current || !items.length) return;
           if (!user) {
             navigate('/login', { state: { from: '/checkout' } });
             return;
@@ -312,6 +321,8 @@ export function CheckoutPage() {
           submittingOrder.current = true;
           setServerError('');
           try {
+            if (immediate && !readBuyNow(buyDraft?.id ?? null)) throw new Error('Phiên mua ngay đã hết hạn. Vui lòng chọn lại sản phẩm.');
+            if (!immediate) await flushShopping();
             let confirmedItems = items;
             if (useDbCatalog) {
               const { data: freshProducts } = await refreshProducts({ throwOnError: true });
@@ -325,11 +336,12 @@ export function CheckoutPage() {
               setServerError('Tồn kho đã thay đổi. Vui lòng chỉnh lại số lượng trước khi đặt hàng.');
               return;
             }
-            if (rememberAddress && user) await saveCurrentAddress(address);
+            if (!selectedAddress && rememberAddress && user) await saveCurrentAddress(address);
             const order = await orderService.create({ userId: user.id, items: confirmedItems, address, note,
-              paymentMethod, idempotencyKey: checkoutKey.current });
+              paymentMethod, fromCart: !immediate, idempotencyKey: checkoutKey.current });
             orderRecorded.current = true;
-            useCartStore.getState().consumeOrderedItems(order.items);
+            if (immediate) clearBuyNow();
+            else consumeCart(order.items, user.id);
             client.setQueryData(['order', order.id], order);
             void client.invalidateQueries();
             navigate(`/checkout/success/${order.id}`, {
@@ -342,194 +354,74 @@ export function CheckoutPage() {
             submittingOrder.current = false;
           }
         })}
-        className="grid lg:grid-cols-[1fr_360px] gap-6"
+        className="checkout-form"
       >
-        <div className="panel">
-          <h2 className="text-xl font-bold mb-5">Thông tin nhận hàng</h2>
-          {user ? (
-            <div className="mb-6 p-4 sm:p-5 bg-[#fafafa] border border-[#e5e5e5]">
-              <div className="flex items-center justify-between mb-3 pb-2 border-b border-[#eee]">
-                <div className="flex items-center gap-2">
-                  <MapPin size={16} className="text-brand" />
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-ink">
-                    ĐỊA CHỈ NHẬN HÀNG ĐÃ LƯU ({addresses.length})
-                  </span>
-                </div>
-                <Link
-                  to="/account/addresses"
-                  target="_blank"
-                  className="text-xs text-[#666] hover:text-brand underline font-medium"
-                >
-                  Quản lý sổ địa chỉ →
-                </Link>
-              </div>
-
-              {addresses.length > 0 ? (
-                <div>
-                  <label className="form-label text-[11px] text-[#555]">
-                    Chọn địa chỉ từ danh sách đã lưu để tự động điền:
-                    <select
-                      className="field mt-1.5 bg-white font-medium cursor-pointer"
-                      value={selectedAddressId}
-                      onChange={(event) => {
-                        const id = event.target.value;
-                        setSelectedAddressId(id);
-                        if (!id) return;
-                        const address = addresses.find((item) => item.id === id);
-                        if (address) {
-                          reset({
-                            recipientName: address.recipientName,
-                            phone: address.phone,
-                            province: address.province,
-                            ward: address.ward,
-                            detail: address.detail,
-                            note: getValues('note'),
-                          });
-                        }
-                      }}
-                    >
-                      <option value="">+ Nhập địa chỉ mới / Tùy chỉnh</option>
-                      {addresses.map((address) => (
-                        <option key={address.id} value={address.id}>
-                          {address.isDefault ? '★ [Mặc định] ' : ''}
-                          {address.recipientName} ({address.phone}) — {address.detail}, {address.ward}, {address.province}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              ) : (
-                <p className="text-xs text-[#666] leading-relaxed">
-                  Bạn chưa có địa chỉ lưu sẵn. Điền thông tin giao hàng bên dưới và bấm nút <strong>"Lưu vào sổ địa chỉ"</strong> để tự động sử dụng cho các lần mua sắm tiếp theo.
-                </p>
-              )}
-
-              {addressesLoading && <p className="text-xs text-slate-500 mt-2">Đang tải sổ địa chỉ...</p>}
-              {addressesError && <p className="field-error mt-2">Không tải được sổ địa chỉ.</p>}
-
-              <div className="flex flex-wrap items-center gap-3 mt-3 pt-2 border-t border-[#eee]">
-                <button
-                  type="button"
-                  className="btn-outline py-2 px-3 text-xs bg-white font-bold"
-                  onClick={async () => {
-                    const valid = await trigger([
-                      'recipientName', 'phone', 'province', 'ward', 'detail',
-                    ]);
-                    if (!valid) return;
-                    setServerError('');
-                    try {
-                      await saveCurrentAddress(getValues());
-                      setSaveSuccess('Đã lưu địa chỉ thành công vào sổ địa chỉ!');
-                      setTimeout(() => setSaveSuccess(''), 4000);
-                    } catch (error) {
-                      setServerError(error instanceof Error ? error.message : 'Không lưu được địa chỉ.');
-                    }
-                  }}
-                >
-                  Lưu địa chỉ hiện tại vào sổ địa chỉ
-                </button>
-                {saveSuccess && (
-                  <span className="text-xs text-green-700 font-bold flex items-center gap-1">
-                    <CheckCircle2 size={15} /> {saveSuccess}
-                  </span>
+        <div className="panel delivery-panel">
+          <fieldset disabled={checkoutLocked}>
+            <legend className="checkout-heading">Thông tin nhận hàng</legend>
+            {addressesLoading ? (
+              <p role="status" className="text-sm">Đang tải địa chỉ nhận hàng…</p>
+            ) : selectedAddress && user ? (
+              <>
+                <SavedAddressCard address={selectedAddress} userId={user.id} open={setModal} />
+                {saveSuccess && <p className="mt-2 text-sm text-emerald-700" role="status">{saveSuccess}</p>}
+                {(errors.recipientName || errors.phone || errors.province || errors.ward || errors.detail) && (
+                  <p className="field-error" role="alert">Địa chỉ này chưa hợp lệ. Vui lòng chọn địa chỉ khác hoặc thêm địa chỉ mới.</p>
                 )}
-              </div>
-            </div>
-          ) : (
-            <div className="mb-6 p-4 bg-[#f8f8f8] border border-[#e5e5e5] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-              <div className="text-[#555]">
-                <strong className="text-ink font-bold block mb-0.5">Bạn đã có tài khoản thành viên?</strong>
-                Đăng nhập để tự động điền địa chỉ nhận hàng đã lưu và theo dõi đơn hàng dễ dàng.
-              </div>
-              <Link
-                to="/login"
-                state={{ from: '/checkout' }}
-                className="btn-outline py-2 px-4 text-xs whitespace-nowrap bg-white font-bold"
-              >
-                ĐĂNG NHẬP NGAY →
-              </Link>
-            </div>
-          )}
-          <div className="grid md:grid-cols-2 gap-4">
-            {(
-              [
-                ['recipientName', 'Họ tên người nhận'],
-                ['phone', 'Số điện thoại'],
-              ] as const
-            ).map(([name, label]) => (
-              <label key={name} className="form-label">
-                {label}
-                <input className="field" {...register(name, {
-                  onChange: () => setSelectedAddressId(''),
-                })} />
-                {errors[name] && <span className="field-error">{errors[name]?.message}</span>}
-              </label>
-            ))}
-            <ProvinceWardFields province={watch('province')} ward={watch('ward')}
-              onProvinceChange={(province) => {
-                setValue('province', province, { shouldValidate: true });
-                setValue('ward', '', { shouldValidate: true });
-                setSelectedAddressId('');
-              }}
-              onWardChange={(ward) => {
-                setValue('ward', ward, { shouldValidate: true });
-                setSelectedAddressId('');
-              }}
-              provinceError={errors.province?.message} wardError={errors.ward?.message} />
-            <label className="form-label md:col-span-2">
-              Địa chỉ chi tiết
-              <input className="field" {...register('detail', {
-                onChange: () => setSelectedAddressId(''),
-              })} />
-              {errors.detail && <span className="field-error">{errors.detail.message}</span>}
-            </label>
-          </div>
-          <label className="form-label mt-5">
-            Ghi chú đơn hàng
-            <textarea
-              className="field min-h-24"
-              {...register('note')}
-              placeholder="Lưu ý cho người giao hàng (nếu có)"
-            />
+              </>
+            ) : (
+              <>
+                {addressesError && <p className="field-error mb-3">Không tải được sổ địa chỉ. Bạn có thể nhập trực tiếp bên dưới.</p>}
+                {defaultAddress && (
+                  <div className="flex items-center justify-between gap-3 mb-4 text-sm">
+                    <strong className="font-semibold">Địa chỉ mới</strong>
+                    <button type="button" className="delivery-link" onClick={() => chooseAddress(defaultAddress)}>Dùng địa chỉ đã lưu</button>
+                  </div>
+                )}
+                <DeliveryFields form={form} addressType={addressType} setAddressType={setAddressType} />
+                {user && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 mt-4 text-sm">
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" className="size-4 accent-brand" checked={rememberAddress}
+                        onChange={(event) => setRememberAddress(event.target.checked)} />
+                      Lưu vào sổ địa chỉ
+                    </label>
+                    {rememberAddress && (
+                      <button type="button" className="delivery-link" onClick={saveNewAddress}>
+                        {savingAddress ? 'Đang lưu…' : 'Lưu ngay'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </fieldset>
+          <label className="delivery-field mt-5">
+            <span>Ghi chú đơn hàng <span className="font-normal text-ink-muted">(không bắt buộc)</span></span>
+            <textarea rows={2} className="field resize-y" {...register('note')}
+              placeholder="Ví dụ: Giao giờ hành chính, gọi trước khi giao..." />
+            {errors.note && <span className="field-error">{errors.note.message}</span>}
           </label>
-          <div className="bg-[#fafafa] border border-[#e5e5e5] p-5 mt-6">
-            <div className="text-xs font-extrabold uppercase tracking-wider text-ink mb-1">
-              Phương thức thanh toán
-            </div>
-            <div className="mt-3 grid gap-3">
-              <label className={`flex cursor-pointer gap-3 border p-4 ${paymentMethod === 'COD' ? 'border-brand bg-red-50' : 'border-slate-200 bg-white'}`}>
-                <input type="radio" name="paymentMethod" value="COD" checked={paymentMethod === 'COD'}
-                  onChange={() => setPaymentMethod('COD')} className="mt-1 accent-brand" />
-                <span><strong className="block text-sm">Thanh toán khi nhận hàng (COD)</strong>
-                  <span className="mt-1 block text-xs text-slate-600">Thanh toán cho nhân viên giao hàng khi nhận kiện.</span></span>
-              </label>
-              <label className={`flex gap-3 border p-4 ${paymentMethod === 'PAYOS' ? 'border-brand bg-red-50' : 'border-slate-200 bg-white'} ${!useDbOrders ? 'opacity-60' : 'cursor-pointer'}`}>
-                <input type="radio" name="paymentMethod" value="PAYOS" checked={paymentMethod === 'PAYOS'}
-                  disabled={!useDbOrders} onChange={() => setPaymentMethod('PAYOS')} className="mt-1 accent-brand" />
-                <span><strong className="block text-sm">Chuyển khoản ngân hàng qua PayOS</strong>
-                  <span className="mt-1 block text-xs text-slate-600">Mở trang thanh toán PayOS để quét mã QR hoặc chuyển khoản. Đơn chỉ được xác nhận sau khi hệ thống ghi nhận thanh toán.</span>
-                  {!useDbOrders && <span className="mt-1 block text-xs text-amber-700">Cần kết nối hệ thống đơn hàng để sử dụng.</span>}</span>
-              </label>
-            </div>
-          </div>
-          {user ? (
-            <label className="flex items-center gap-2.5 text-xs font-bold text-ink cursor-pointer select-none mt-4 p-3.5 bg-[#fafafa] border border-[#eee]">
-              <input
-                type="checkbox"
-                className="w-4 h-4 accent-brand cursor-pointer"
-                checked={rememberAddress}
-                onChange={(event) => setRememberAddress(event.target.checked)}
-              />
-              <span>Ghi nhớ và lưu địa chỉ này vào sổ địa chỉ cho các đơn hàng sau</span>
+          <fieldset className="payment-options" disabled={checkoutLocked}>
+            <legend className="checkout-heading">Phương thức thanh toán</legend>
+            <label data-selected={paymentMethod === 'COD'}>
+              <input type="radio" name="paymentMethod" value="COD" checked={paymentMethod === 'COD'}
+                onChange={() => setPaymentMethod('COD')} className="accent-brand" />
+              <Banknote size={24} strokeWidth={1.5} aria-hidden="true" />
+              <span><strong>Thanh toán khi nhận hàng (COD)</strong>
+                <small>Thanh toán trực tiếp cho người giao hàng.</small></span>
             </label>
-          ) : (
-            <p className="text-xs text-slate-500 mt-3">
-              Thông tin nhận hàng và ghi chú được lưu trên trình duyệt này cho lần đặt tiếp theo.
-            </p>
-          )}
+            <label data-selected={paymentMethod === 'PAYOS'} aria-disabled={!useDbOrders}>
+              <input type="radio" name="paymentMethod" value="PAYOS" checked={paymentMethod === 'PAYOS'}
+                disabled={!useDbOrders} onChange={() => setPaymentMethod('PAYOS')} className="accent-brand" />
+              <QrCode size={24} strokeWidth={1.5} aria-hidden="true" />
+              <span><strong>Chuyển khoản ngân hàng qua PayOS</strong>
+                <small>{useDbOrders ? 'Quét mã QR hoặc chuyển khoản sau khi đặt hàng.' : 'Cần kết nối hệ thống đơn hàng để sử dụng.'}</small></span>
+            </label>
+          </fieldset>
         </div>
         <aside className="summary-card h-fit">
-          <h2 className="text-xl font-bold mb-5">Đơn hàng của bạn</h2>
+          <h2 className="checkout-heading">Đơn hàng của bạn</h2>
           {items.map((item) => {
             const productUrl = `/products/${item.productSlug || item.productId}`;
             const variantLabel = `${item.productName} (${item.color} / ${item.size})`;
@@ -544,14 +436,7 @@ export function CheckoutPage() {
                   <img
                     src={getCardImageUrl(item.imageUrl)}
                     alt={item.productName}
-                    onError={(e) => {
-                      const target = e.currentTarget;
-                      if (item.imageUrl && target.src !== item.imageUrl) {
-                        target.src = item.imageUrl;
-                      } else {
-                        showProductPlaceholder(e);
-                      }
-                    }}
+                    onError={(e) => showOriginalOrPlaceholder(e, item.imageUrl)}
                     className="w-14 h-16 object-cover rounded"
                   />
                 </Link>
@@ -635,10 +520,26 @@ export function CheckoutPage() {
             {isSubmitting ? 'Đang xử lý...' : paymentMethod === 'PAYOS' ? 'Đặt hàng và hiện mã QR' : 'Xác nhận đặt hàng'}
           </button>
           <p className="text-xs text-slate-500 mt-3">
-            Máy chủ xác nhận giá và tồn kho trước khi ghi nhận đơn.
+            Vui lòng kiểm tra địa chỉ và sản phẩm trước khi xác nhận.
           </p>
         </aside>
       </form>
+      {modal && user && (
+        <AddressDialog key={modal.view} modal={modal} open={setModal} close={() => setModal(null)}
+          userId={user.id} selectedId={selectedAddressId} addresses={addresses} addressType={addressType}
+          initial={{ recipientName: user.fullName ?? '', phone: user.phone ?? '', province: '', ward: '', detail: '' }}
+          onSelect={chooseAddress}
+          onApply={async (item, type, remember) => {
+            if (remember) {
+              await saveCurrentAddress(item, type);
+              setSaveSuccess(item.id ? 'Đã cập nhật địa chỉ nhận hàng.' : 'Đã lưu địa chỉ vào sổ địa chỉ.');
+            } else {
+              chooseAddress(item);
+            }
+            setAddressType(type);
+            setRememberAddress(remember);
+          }} />
+      )}
     </div>
   );
 }

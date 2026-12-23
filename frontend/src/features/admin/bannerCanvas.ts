@@ -1,3 +1,4 @@
+import { createUuid } from '../../services/storage';
 import type { BannerDesign, BannerImageLayer, BannerPoint, BannerRect } from '../../types/bannerDesign';
 
 export const bannerFrame: BannerRect = { x: 0, y: 0, width: 1600, height: 700 };
@@ -20,7 +21,7 @@ export function createImageLayer(source: string, name: string, image: HTMLImageE
   const width = image.naturalWidth * ratio;
   const height = image.naturalHeight * ratio;
   return {
-    id: crypto.randomUUID(), kind: 'image', source, name, width, height,
+    id: createUuid(), kind: 'image', source, name, width, height,
     x: frame.x + (frame.width - width) / 2, y: frame.y + (frame.height - height) / 2,
     visible: true, opacity: 1, erase: [],
   };

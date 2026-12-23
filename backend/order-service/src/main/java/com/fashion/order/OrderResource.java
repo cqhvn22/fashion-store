@@ -42,7 +42,7 @@ public class OrderResource {
     public record Address(String recipientName, String phone, String province,
             String district, String ward, String detail) {}
     public record Checkout(List<Item> items, Address shippingAddress,
-            String paymentMethod, String note) {}
+            String paymentMethod, String note, boolean fromCart) {}
     public record StatusChange(String status) {}
 
     @POST @Path("/orders")
@@ -142,6 +142,15 @@ public class OrderResource {
                     json.writeValueAsString(request.shippingAddress()), subtotal, fee, discount, total,
                     request.note(), tierDiscount == null ? null : tierDiscount.promotionId());
             for (ItemSnapshot item : snapshots) {
+                if (request.fromCart()) {
+                    // Same transaction as the order. Replaying an existing order skips this block.
+                    UUID variant = UUID.fromString(item.getVariantId());
+                    Sql.update(connection, "DELETE FROM cart_items WHERE cart_id IN (SELECT id FROM carts WHERE user_id=?) "
+                            + "AND variant_id=? AND quantity<=?", userId, variant, item.getQuantity());
+                    Sql.update(connection, "UPDATE cart_items SET quantity=quantity-? WHERE cart_id IN "
+                            + "(SELECT id FROM carts WHERE user_id=?) AND variant_id=? AND quantity>?",
+                            item.getQuantity(), userId, variant, item.getQuantity());
+                }
                 long price = item.getPrice();
                 int quantity = item.getQuantity();
                 Sql.update(connection,

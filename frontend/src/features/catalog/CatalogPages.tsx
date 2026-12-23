@@ -1,3 +1,7 @@
+import { useActiveSeason, type ActiveSeason } from '../season/seasonHooks';
+import { SeasonCover } from '../season/SeasonComponents';
+import { startBuyNow } from '../../utils/buyNow';
+import { createUuid } from '../../services/storage';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -28,7 +32,7 @@ import { useWishlistStore } from '../../stores/wishlistStore';
 import type { Category, HomeBanner, HomeCategoryShowcase, ProductQuery } from '../../types/models';
 import { cleanBrandText, cleanProductTitle, formatCompactCount, formatCurrency, formatPriceParts } from '../../utils/format';
 import { getPaginationItems } from '../../utils/pagination';
-import { getThumbnailUrl, showProductPlaceholder } from '../../utils/images';
+import { getThumbnailUrl, showOriginalOrPlaceholder, showProductPlaceholder } from '../../utils/images';
 import {
   EmptyState,
   ErrorState,
@@ -66,7 +70,8 @@ function useCatalog(query: ProductQuery, enabled = true) {
   });
 }
 
-export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
+export function HomeHeroBanner({ banners: campaigns, season }: { banners: HomeBanner[]; season?: ActiveSeason }) {
+  const banners = season?.season ? [{ ...season, season: season.season }, ...campaigns] : campaigns;
   const total = banners.length;
   const [index, setIndex] = useState(1);
   const [isTransitioning, setIsTransitioning] = useState(true);
@@ -117,7 +122,9 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
   // Auto-play timer (pauses when hovered or dragging)
   useEffect(() => {
     if (total <= 1 || isHovered || isDragging) return;
-    const timer = window.setInterval(nextSlide, 5500);
+    const timer = window.setInterval(() => {
+      if (!document.documentElement.dataset.intro) nextSlide();
+    }, 5500);
     return () => window.clearInterval(timer);
   }, [total, isHovered, isDragging, nextSlide]);
 
@@ -230,6 +237,7 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
       className={`relative min-h-[460px] sm:min-h-[540px] md:min-h-[640px] overflow-hidden bg-ink text-white select-none focus:outline-none ${total > 1 ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : ''
         }`}
       aria-label="Banner trang chủ"
+      data-season-carousel={season?.key ?? undefined}
       aria-roledescription="carousel"
       tabIndex={0}
       onMouseEnter={() => setIsHovered(true)}
@@ -268,12 +276,24 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
         }}
       >
         {extendedSlides.map((banner, i) => {
-          const isCurrent = (i - 1 + total) % total === realIndex;
+          const isCurrent = i === realIndex + 1;
+          if ('season' in banner) {
+            return (
+              <div key={'season-' + i} className="w-full min-w-full relative shrink-0"
+                aria-hidden={!isCurrent} inert={!isCurrent} role="group" aria-roledescription="slide"
+                aria-label={`Banner 1 trên ${total}`}>
+                <SeasonCover theme={banner.season} headline={banner.headline} message={banner.message}
+                  daysLeft={banner.daysLeft}
+                  onExplore={event => { if (hasDraggedRef.current) event.preventDefault(); }} />
+              </div>
+            );
+          }
           return (
             <div
               key={`${banner.id}-${i}`}
               className="min-w-full w-full h-full relative shrink-0"
               aria-hidden={!isCurrent}
+              inert={!isCurrent}
               role="group"
               aria-roledescription="slide"
               aria-label={`Banner ${((i - 1 + total) % total) + 1} trên ${total}`}
@@ -343,13 +363,14 @@ export function HomeHeroBanner({ banners }: { banners: HomeBanner[] }) {
           </button>
 
           {/* Bottom Pagination Dots */}
-          <div className="absolute bottom-5 sm:bottom-6 left-4 sm:left-1/2 sm:-translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 bg-black/45 backdrop-blur-sm px-2.5 sm:px-3.5 py-1.5 rounded-full border border-white/15">
+          <div className="banner-pagination absolute bottom-5 sm:bottom-6 left-4 sm:left-1/2 sm:-translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 bg-black/45 backdrop-blur-sm px-2.5 sm:px-3.5 py-1.5 rounded-full border border-white/15">
             {banners.map((_, i) => {
               const active = i === realIndex;
               return (
                 <button
                   key={i}
                   type="button"
+                  aria-current={active}
                   aria-label={`Chuyển đến banner ${i + 1}`}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -442,6 +463,7 @@ function HomeCategorySectionBlock({
 }
 
 export function HomePage() {
+  const { active } = useActiveSeason();
   const { data: banners = [] } = useQuery({
     queryKey: ['banners'],
     queryFn: bannerService.list,
@@ -475,7 +497,7 @@ export function HomePage() {
   return (
     <div className="pb-16">
       {/* Full-Width Hero Slider with Swipe, Drag, Wheel Scroll and Navigation */}
-      <HomeHeroBanner banners={banners} />
+      <HomeHeroBanner key={active.key ?? 'default'} banners={banners} season={active} />
 
       {/* Brand Philosophy Strip */}
       <section className="border-b border-[#e5e5e5] bg-[#fafafa] py-4 sm:py-8">
@@ -586,7 +608,7 @@ export function HomePage() {
         ))}
 
         {/* Red Campaign Promotional Banner */}
-        <div className="promo-strip my-16 shadow-lg">
+        {sale.length > 0 && <div className="promo-strip my-16 shadow-lg">
           <div className="max-w-xl">
             <span className="text-[11px] font-black uppercase tracking-[0.2em] bg-white text-brand px-2 py-0.5 inline-block mb-2">
               LIMITED OFFER
@@ -600,18 +622,18 @@ export function HomePage() {
             </p>
           </div>
           <Link
-            to="/products?sort=price_asc"
+            to="/products?sale=true"
             className="btn-outline bg-white text-ink border-white hover:bg-[#f4f4f4] shrink-0"
           >
             XEM ƯU ĐÃI NGAY <ArrowRight size={16} />
           </Link>
-        </div>
+        </div>}
 
         {/* Best Sellers: Sản phẩm bán chạy */}
         <SectionHeading
-          title="ĐƯỢC YÊU THÍCH NHẤT"
-          subtitle="Các sản phẩm được khách hàng tin dùng và đánh giá cao nhất"
-          href="/products?sort=bestselling"
+          title="NHIỀU NGƯỜI MUA TRONG 7 NGÀY QUA"
+          subtitle="Xếp theo số khách đã mua, nhận hàng và thanh toán. Cập nhật mỗi 6 giờ."
+          href="/products?sort=weekly"
         />
         {popular.isLoading ? (
           <ProductSkeleton count={8} />
@@ -627,7 +649,7 @@ export function HomePage() {
             <SectionHeading
               title="GIÁ TỐT HÔM NAY"
               subtitle="Các món đồ đang được giảm giá với số lượng có hạn"
-              href="/products?sort=price_asc"
+              href="/products?sale=true"
             />
             <ProductGrid products={sale} />
           </div>
@@ -682,6 +704,7 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
   const query: ProductQuery = {
     category: activeCategory,
     q: mode === 'search' ? (params.get('q') ?? undefined) : undefined,
+    sale: params.get('sale') === 'true' || undefined,
     minPrice: Number(params.get('minPrice')) || undefined,
     maxPrice: Number(params.get('maxPrice')) || undefined,
     size: params.get('size') ?? undefined,
@@ -735,7 +758,7 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
       ? `Kết quả tìm kiếm cho “${query.q ?? ''}”`
       : activeCategory
         ? (category?.name ?? 'Danh mục')
-        : 'TẤT CẢ SẢN PHẨM';
+        : query.sale ? 'SẢN PHẨM ĐANG GIẢM GIÁ' : 'TẤT CẢ SẢN PHẨM';
 
   const selectCategory = (newCategorySlug?: string) => {
     const next = new URLSearchParams(params);
@@ -804,7 +827,7 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
   ];
 
   const hasActiveFilters = Boolean(
-    activeCategory || query.size || query.color || query.minPrice || query.maxPrice,
+    query.sale || activeCategory || query.size || query.color || query.minPrice || query.maxPrice,
   );
 
   // Filter Sidebar Content (shared between Desktop and Mobile)
@@ -965,7 +988,7 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
       />
 
       {/* Horizontal Subcategory Quick Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-4 mb-6 border-b border-[#eee] text-xs">
+      <div className="catalog-tabs flex items-center gap-2 overflow-x-auto pb-4 mb-6 border-b border-[#eee] text-xs">
         <button
           type="button"
           onClick={() => {
@@ -1024,6 +1047,7 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
           >
             <option value="">{query.q?.trim() ? 'Phù hợp nhất' : 'Đặc sắc'}</option>
             <option value="newest">Hàng mới về</option>
+            <option value="weekly">Nhiều người mua (7 ngày)</option>
             <option value="bestselling">Bán chạy nhất</option>
             <option value="price_asc">Giá: Thấp đến Cao</option>
             <option value="price_desc">Giá: Cao đến Thấp</option>
@@ -1047,6 +1071,10 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
                 ✕
               </button>
             </span>
+          )}
+          {query.sale && (
+            <button type="button" className="bg-brand-light text-brand px-2 py-1 text-xs font-bold"
+              onClick={() => update('sale', '')} aria-label="Bỏ lọc giảm giá">Đang giảm giá ×</button>
           )}
           {query.size && (
             <span className="inline-flex items-center gap-1 text-xs bg-[#f4f4f4] border border-[#ccc] px-2 py-1 font-semibold">
@@ -1124,7 +1152,7 @@ export function CatalogPage({ mode = 'products' }: { mode?: 'products' | 'search
         {/* Mobile Filter Drawer Modal */}
         {mobileFilterOpen && (
           <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/50 lg:hidden">
-            <div className="bg-white max-h-[85vh] overflow-y-auto p-5 animate-slide-up">
+            <div className="action-sheet bg-white max-h-[85vh] overflow-y-auto p-5 animate-slide-up">
               <div className="flex items-center justify-between pb-4 border-b border-[#eee] mb-4">
                 <h3 className="font-black text-base uppercase tracking-wider text-ink">
                   BỘ LỌC SẢN PHẨM
@@ -1412,14 +1440,16 @@ export function ProductDetailPage() {
     const cart = document.querySelector('[data-cart-target]');
     const from = source?.getBoundingClientRect();
     const to = cart?.getBoundingClientRect();
-    add(product, variant, quantity);
     if (immediate) {
-      navigate('/checkout');
-    } else if (from && to && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      navigate(startBuyNow(product, variant, quantity));
+      return;
+    }
+    add(product, variant, quantity);
+    if (from && to && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const x = from.left + from.width / 2;
       const y = from.top + from.height / 2;
       setFlight({
-        id: crypto.randomUUID(),
+        id: createUuid(),
         imageUrl: variant.imageUrl || product.images[0]?.url || '',
         x,
         y,
@@ -1491,14 +1521,7 @@ export function ProductDetailPage() {
                 <img
                   src={getThumbnailUrl(image.url)}
                   alt={image.alt}
-                  onError={(e) => {
-                    const target = e.currentTarget;
-                    if (image.url && target.src !== image.url) {
-                      target.src = image.url;
-                    } else {
-                      showProductPlaceholder(e);
-                    }
-                  }}
+                  onError={(e) => showOriginalOrPlaceholder(e, image.url)}
                   className="w-full h-full object-cover"
                 />
               </button>
@@ -1601,7 +1624,7 @@ export function ProductDetailPage() {
             <div className="text-xs font-bold uppercase tracking-wider text-ink mb-2">
               MÀU SẮC: <span className="font-normal text-[#555]">{selectedColor}</span>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="product-options flex flex-wrap gap-2">
               {colors.map((color) => {
                 const isSelected = selectedColor === color;
                 const sampleVariant = product.variants.find((v) => v.color === color);
@@ -1620,12 +1643,7 @@ export function ProductDetailPage() {
                         src={getThumbnailUrl(sampleVariant.imageUrl)}
                         alt=""
                         className="w-5 h-5 object-cover rounded-full border border-black/10"
-                        onError={(e) => {
-                          const target = e.currentTarget;
-                          if (sampleVariant.imageUrl && target.src !== sampleVariant.imageUrl) {
-                            target.src = sampleVariant.imageUrl;
-                          }
-                        }}
+                        onError={(e) => showOriginalOrPlaceholder(e, sampleVariant.imageUrl)}
                       />
                     ) : sampleVariant?.colorCode ? (
                       <span
@@ -1650,7 +1668,7 @@ export function ProductDetailPage() {
                 Bảng quy đổi kích cỡ
               </Link>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {sizes.map((size) => {
                 const found = product.variants.find(
                   (item) => item.color === selectedColor && item.size === size,
@@ -1694,7 +1712,7 @@ export function ProductDetailPage() {
           {/* Quantity Selector */}
           <div className="flex items-center gap-4 my-4">
             <span className="text-xs font-bold uppercase tracking-wider text-ink">SỐ LƯỢNG</span>
-            <div className="inline-flex items-center border border-[#ccc]">
+            <div className="product-quantity inline-flex items-center border border-[#ccc]">
               <button
                 type="button"
                 aria-label="Giảm số lượng"

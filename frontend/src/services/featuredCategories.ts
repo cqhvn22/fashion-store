@@ -9,7 +9,7 @@ export const featuredCategoriesKey = 'fashionhub_featured_categories';
 
 export function visibleChildCategories(categories: Category[]) {
   const visible = new Set(categories.filter((item) => item.isActive && !item.parentId).map((item) => item.id));
-  for (const _ of categories) {
+  while (visible.size < categories.length) {
     const children = categories.filter((item) => item.isActive && item.parentId
       && visible.has(item.parentId) && !visible.has(item.id));
     if (!children.length) break;

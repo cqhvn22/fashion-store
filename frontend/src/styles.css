@@ -161,7 +161,8 @@
 }
 
 .page-transition {
-  animation: pageFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  /* Release the transform after entry so fixed drawers stay relative to the viewport. */
+  animation: pageFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .shimmer-box {
@@ -339,7 +340,7 @@
 
   /* Buttons */
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 bg-brand text-white font-bold uppercase tracking-wider text-sm px-6 py-3.5 hover:bg-[#b8000e] transition-colors active:scale-[0.99] disabled:bg-slate-300;
+    @apply inline-flex items-center justify-center gap-2 bg-brand text-white font-bold uppercase tracking-wider text-sm px-6 py-3.5 hover:bg-brand-dark transition-colors active:scale-[0.99] disabled:bg-slate-300;
   }
   .btn-outline {
     @apply inline-flex items-center justify-center gap-2 border border-ink text-ink bg-transparent font-bold uppercase tracking-wider text-sm px-6 py-3.5 hover:bg-[#f4f4f4] transition-colors active:scale-[0.99];
@@ -555,6 +556,21 @@
     animation: none !important;
   }
 }
+
+/* Keep one focus indicator around the complete search control. */
+.search-box input[role="combobox"]:focus-visible { outline: none; }
+.search-box:focus-within { box-shadow: 0 0 0 3px rgb(0 0 0 / .10); }
+.search-suggestions {
+  border-color: var(--line, #e5e5e5);
+  box-shadow: 0 10px 30px rgb(0 0 0 / .13);
+}
+.search-suggestions button { background: var(--soft, #f5f5f5); border: 1px solid var(--line, #eee); }
+.search-suggestions button:hover, .search-suggestions [role="option"][aria-selected="true"],
+.search-suggestions [role="option"]:hover { color: var(--heading, #1b1b1b); background: var(--tint, #e9e9e9); }
+@media (prefers-reduced-motion: no-preference) {
+  .search-suggestions { animation: megaMenuSlideDown .16s ease-out; }
+}
+@media (forced-colors: active) { .search-box:focus-within { outline: 2px solid Highlight; } }
 
 /* Print Invoice Stylesheet */
 @media print {

@@ -265,6 +265,7 @@ export interface ApiError {
   details?: Record<string, string>;
 }
 export interface ProductQuery {
+  sale?: boolean;
   category?: string;
   q?: string;
   minPrice?: number;

@@ -1,3 +1,5 @@
+import { useNavigate } from 'react-router-dom';
+import { startBuyNow } from '../utils/buyNow';
 import { Check, ShoppingBag, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -18,6 +20,7 @@ export function ProductQuickAdd({
   preferredColor: string;
   overlay?: boolean;
 }) {
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
@@ -65,16 +68,26 @@ export function ProductQuickAdd({
         }}
         className={
           overlay
-            ? 'flex w-full items-center justify-center gap-1.5 bg-ink/90 hover:bg-brand text-white backdrop-blur-sm px-3 py-2.5 text-[11px] font-bold uppercase tracking-wider transition-all duration-200 disabled:bg-black/45 disabled:text-white/80'
+            ? 'flex w-full items-center justify-center gap-1.5 bg-ink/90 hover:bg-brand text-white backdrop-blur-sm px-1 py-2.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider transition-all duration-200 disabled:bg-black/45 disabled:text-white/80'
             : 'mt-3 flex min-h-10 w-full items-center justify-center gap-1.5 border border-[#ccc] px-2 py-2 text-xs font-bold text-ink transition-colors enabled:hover:border-brand enabled:hover:bg-brand-light enabled:hover:text-brand disabled:bg-slate-50 disabled:text-slate-500'
         }
       >
         {feedback && feedback !== limitLabel
           ? <Check size={14} className={`shrink-0 ${overlay ? 'text-emerald-300' : 'text-emerald-700'}`} aria-hidden="true" />
-          : <ShoppingBag size={14} className="shrink-0" aria-hidden="true" />}
-        {available ? feedback || (overlay ? 'Thêm nhanh' : addLabel) : 'Hết hàng'}
+          : <ShoppingBag size={14} className={overlay ? 'hidden shrink-0 sm:block' : 'shrink-0'} aria-hidden="true" />}
+        {available ? feedback || (overlay ? 'Thêm giỏ' : addLabel) : 'Hết hàng'}
       </button>
       <span className="sr-only" role="status">{feedback && `${feedback} · ${product.name}`}</span>
+      <button type="button" disabled={!available} aria-label={`Mua ngay · ${product.name}`}
+        className={overlay
+          ? 'w-full bg-white/95 text-ink hover:text-brand text-[10px] sm:text-[11px] uppercase font-bold py-2.5 disabled:hidden'
+          : 'mt-2 w-full bg-ink py-2 text-white font-bold text-xs hover:bg-brand disabled:hidden'}
+        onClick={event => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (needsSelection) setOpen(true);
+          else navigate(startBuyNow(product, variants[0]));
+        }}>Mua ngay</button>
       {open && <VariantDialog product={product} variants={variants} preferredColor={preferredColor}
         onDismiss={dismiss} onAdd={addVariant} trigger={trigger} />}
     </>
@@ -89,6 +102,7 @@ function VariantDialog({ product, variants, preferredColor, onDismiss, onAdd, tr
   onAdd: (variant: ProductVariant) => void;
   trigger: React.RefObject<HTMLButtonElement | null>;
 }) {
+  const navigate = useNavigate();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const colors = [...new Set(variants.map((variant) => variant.color))];
@@ -175,8 +189,11 @@ function VariantDialog({ product, variants, preferredColor, onDismiss, onAdd, tr
           <ShoppingBag size={16} aria-hidden="true" />
           {stockLimit ? limitLabel : selected ? addLabel : 'Chọn kích cỡ'}
         </button>
+        <button type="button" className="mt-2 w-full bg-ink py-3 font-bold text-white disabled:opacity-50"
+          disabled={!selected || selected.stockQuantity <= 0}
+          onClick={() => { if (selected) navigate(startBuyNow(product, selected)); }}>Mua ngay</button>
       </div>
     </dialog>,
-    document.body,
+    document.querySelector('.shopfront[data-season]') ?? document.body,
   );
 }

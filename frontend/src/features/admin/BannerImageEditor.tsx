@@ -1,3 +1,4 @@
+import { createUuid } from '../../services/storage';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -135,7 +136,7 @@ export function BannerImageEditor({ imageUrl, initialDesign, onApply, onClose }:
 
   function addText() {
     const layer: BannerLayer = {
-      id: crypto.randomUUID(), kind: 'text', name: 'Chữ', text: 'Nội dung banner',
+      id: createUuid(), kind: 'text', name: 'Chữ', text: 'Nội dung banner',
       x: design.crop.x + design.crop.width * .1, y: design.crop.y + design.crop.height * .2,
       font: bannerFonts[0], fontSize: Math.max(16, Math.round(design.crop.height * .1)),
       fill: '#ffffff', outline: '#1a1a1a', outlineWidth: 2, bold: true, opacity: 1, visible: true,

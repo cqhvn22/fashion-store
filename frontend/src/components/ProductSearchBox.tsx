@@ -132,14 +132,14 @@ export function ProductSearchBox({ mobile, transparent, onNavigate }: {
       </form>
 
       {open && (
-        <div className="absolute top-full left-0 right-0 mt-1 border border-[#ddd] bg-white shadow-xl z-50 text-ink">
+        <div className="search-suggestions absolute top-full left-0 right-0 mt-2 border bg-white rounded-2xl overflow-hidden z-50 text-ink">
           {!query ? (
             <div className="p-4">
               <p className="mb-2 text-xs font-semibold text-slate-600">Từ khóa gợi ý</p>
               <div className="flex flex-wrap gap-1.5">
                 {popularKeywords.map((keyword) => (
                   <button key={keyword} type="button" onClick={() => search(keyword)}
-                    className="bg-[#f4f4f4] px-2.5 py-1 text-xs hover:bg-ink hover:text-white">
+                    className="rounded-full px-3 py-1.5 text-xs font-medium transition-colors">
                     {keyword}
                   </button>
                 ))}

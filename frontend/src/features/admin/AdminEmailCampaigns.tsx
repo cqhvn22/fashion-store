@@ -1,3 +1,4 @@
+import { createUuid } from '../../services/storage';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bold, Image, Italic, List, Mail, Monitor, Send, Smartphone } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -120,7 +121,7 @@ export function AdminEmailCampaigns() {
         event.preventDefault();
         send.reset();
         setNotice('');
-        setReviewId(crypto.randomUUID());
+        setReviewId(createUuid());
       }}>
         <fieldset disabled={!!reviewId} className="grid gap-6 xl:grid-cols-2">
           <section className="panel min-w-0 space-y-4">

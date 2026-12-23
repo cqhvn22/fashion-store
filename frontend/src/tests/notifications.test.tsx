@@ -17,7 +17,7 @@ describe('Notification system in frontend', () => {
   it('lấy danh sách thông báo và số lượng chưa đọc của khách hàng', async () => {
     const list = await notificationService.list();
     expect(list.length).toBeGreaterThan(0);
-    expect(list.every((item) => (item as any).recipientUserId === 'user-demo')).toBe(true);
+    expect(list.every((item) => 'recipientUserId' in item && item.recipientUserId === 'user-demo')).toBe(true);
 
     const count = await notificationService.unreadCount();
     expect(count).toBeGreaterThan(0);
@@ -147,7 +147,7 @@ describe('Notification system in frontend', () => {
     const orderCode = 'FH-999888777';
 
     // Thêm 3 thông báo liên tiếp cho cùng 1 đơn hàng theo thời gian
-    notificationService.markAllRead && (await notificationService.markAllRead());
+    await notificationService.markAllRead();
 
     const t1 = new Date(Date.now() - 300000).toISOString();
     const t2 = new Date(Date.now() - 200000).toISOString();

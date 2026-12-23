@@ -29,6 +29,27 @@ public class CartResource {
                 userId()));
     }
 
+    // Absolute quantities make a repeated sync safe. Only touch the changed variant.
+    @PUT @Path("/variant/{variantId}")
+    public Map<String, Object> setVariant(@PathParam("variantId") UUID variantId, CartItem input) {
+        validate(input);
+        Api.require(variantId.equals(input.variantId()), 400, "INVALID_ITEM", "Biến thể không khớp");
+        Sql.update(database,
+                "INSERT INTO cart_items(id,cart_id,product_id,variant_id,quantity,selected) VALUES (?,?,?,?,?,?) "
+                + "ON CONFLICT (cart_id,variant_id) DO UPDATE SET product_id=excluded.product_id,"
+                + "quantity=excluded.quantity,selected=excluded.selected",
+                UUID.randomUUID(), cartId(), input.productId(), variantId, input.quantity(),
+                input.selected() == null || input.selected());
+        return Api.ok(Map.of());
+    }
+
+    @DELETE @Path("/variant/{variantId}")
+    public Map<String, Object> removeVariant(@PathParam("variantId") UUID variantId) {
+        Sql.update(database, "DELETE FROM cart_items WHERE variant_id=? AND cart_id IN "
+                + "(SELECT id FROM carts WHERE user_id=?)", variantId, userId());
+        return Api.ok(Map.of());
+    }
+
     @POST
     public Map<String, Object> add(CartItem input) {
         validate(input);

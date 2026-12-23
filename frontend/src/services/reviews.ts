@@ -1,3 +1,4 @@
+import { createUuid } from './storage';
 import type { ApiResponse, PageResponse, ProductReview, ReviewEligibility, ReviewPage } from '../types/models';
 import { httpClient, useDbCatalog } from './httpClient';
 import { getMockOrders, syncMockOrdersFromDevServer } from './orders';
@@ -81,7 +82,7 @@ export const reviewService = {
       const reviews = mockReviews();
       if (reviews.some((entry) => entry.orderItemId === draft.orderItemId)) throw new Error('Sản phẩm này đã được đánh giá.');
       const now = new Date().toISOString();
-      const review: ProductReview = { id: crypto.randomUUID(), productId: purchase.item.productId,
+      const review: ProductReview = { id: createUuid(), productId: purchase.item.productId,
         orderId: purchase.order.id, orderItemId: purchase.item.id,
         reviewerName: 'Khách mua hàng', verifiedPurchase: true, variantId: purchase.item.variantId,
         size: purchase.item.size, color: purchase.item.color, rating: draft.rating, content: draft.content.trim(),

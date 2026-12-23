@@ -1,3 +1,4 @@
+import { createUuid } from './storage';
 import type { HomeCategoryShowcase } from '../types/models';
 import { httpClient, useDbCatalog } from './httpClient';
 import { broadcastSync, readLocal, writeLocal } from './storage';
@@ -72,7 +73,7 @@ export const homeCategoryService = {
   async save(item: Partial<HomeCategoryShowcase>): Promise<HomeCategoryShowcase> {
     if (!useDbCatalog) {
       const list = readLocal(key, demo);
-      const id = item.id || crypto.randomUUID();
+      const id = item.id || createUuid();
       const updated: HomeCategoryShowcase = {
         id,
         categoryId: item.categoryId || '',

@@ -1,3 +1,4 @@
+import { baseURL } from '../services/httpClient';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ImagePlus, Star, X } from 'lucide-react';
@@ -7,7 +8,7 @@ import { uploadReviewImage } from '../services/media';
 
 export function reviewImageUrl(url: string): string {
   return url.startsWith('/api/v1/')
-    ? `${(import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080/api/v1').replace(/\/api\/v1\/?$/, '')}${url}`
+    ? `${baseURL.replace(/\/api\/v1\/?$/, '')}${url}`
     : url;
 }
 

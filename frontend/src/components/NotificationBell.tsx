@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
@@ -44,11 +44,11 @@ export function NotificationBell() {
     return () => document.removeEventListener('mousedown', outside);
   }, []);
 
-  const refresh = () =>
+  const refresh = useCallback(() =>
     Promise.all([
       client.invalidateQueries({ queryKey: ['notifications', user?.id] }),
       client.invalidateQueries({ queryKey: ['notification-count', user?.id] }),
-    ]);
+    ]), [client, user?.id]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -63,7 +63,7 @@ export function NotificationBell() {
       window.removeEventListener('fashionhub-notification-toast', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
     };
-  }, [enabled, user?.id]);
+  }, [enabled, refresh]);
 
   if (!enabled) return null;
 

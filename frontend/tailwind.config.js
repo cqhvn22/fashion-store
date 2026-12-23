@@ -4,10 +4,11 @@ export default {
   theme: {
     extend: {
       colors: {
-        brand: '#e60012',
-        'brand-dark': '#b8000e',
-        'brand-light': '#fff0f1',
-        ink: '#1b1b1b',
+        // Scoped RGB channels keep Tailwind opacity modifiers and the original defaults.
+        brand: 'rgb(var(--fh-brand, 230 0 18) / <alpha-value>)',
+        'brand-dark': 'rgb(var(--fh-ink, 184 0 14) / <alpha-value>)',
+        'brand-light': 'rgb(var(--fh-tint, 255 240 241) / <alpha-value>)',
+        ink: 'rgb(var(--fh-ink, 27 27 27) / <alpha-value>)',
         'ink-muted': '#767676',
         canvas: '#ffffff',
         'uniqlo-gray': '#f4f4f4',

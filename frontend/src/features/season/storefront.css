@@ -1,0 +1,283 @@
+/* The catalog, forms, account and chat all share the same Tailwind color tokens.
+   Channel values support e.g. bg-brand/10. Keep text on light surfaces dark enough
+   even for the orange and gold themes. --ss-main is the brighter decorative color. */
+.shopfront[data-season="xuan"] { --fh-tint: 255 228 240; --card-radius: 18px; }
+.shopfront[data-season="ha"] { --fh-tint: 255 238 202; --card-radius: 14px; }
+.shopfront[data-season="thu"] { --fh-tint: 251 232 208; --card-radius: 14px; }
+.shopfront[data-season="dong"] { --fh-tint: 220 235 255; --card-radius: 10px; }
+.shopfront[data-season="bien"] { --fh-tint: 213 244 253; --card-radius: 16px; }
+.shopfront[data-season="tet"] { --fh-tint: 255 230 210; --card-radius: 10px; }
+.shopfront[data-season="noel"] { --fh-tint: 254 228 227; --card-radius: 12px; }
+.shopfront[data-season="trung-thu"] { --fh-tint: 255 236 191; --card-radius: 16px; }
+.shopfront[data-season="halloween"] { --fh-tint: 255 230 211; --card-radius: 9px; }
+
+.shopfront[data-season] {
+  --action: rgb(var(--fh-brand));
+  --heading: rgb(var(--fh-ink));
+  --tint: rgb(var(--fh-tint));
+  --copy: color-mix(in srgb, var(--heading) 75%, #262322);
+  --subtle: color-mix(in srgb, var(--heading) 54%, #777);
+  --line: color-mix(in srgb, var(--heading) 16%, var(--ss-page));
+  --soft: color-mix(in srgb, var(--ss-page) 60%, white);
+  --surface: color-mix(in srgb, var(--ss-page) 22%, white);
+  --depth: 0 4px 14px rgb(var(--fh-ink) / .05);
+  --ribbon: linear-gradient(115deg, var(--heading), var(--ss-dark));
+  color: var(--copy);
+  accent-color: var(--action);
+}
+.shopfront[data-season] ::selection { color: white; background: var(--action); }
+.shopfront[data-season] .top-loading-bar {
+  background: linear-gradient(90deg, var(--action), var(--ss-accent), var(--action));
+}
+.shopfront[data-season] .site-topbar {
+  color: white;
+  background: linear-gradient(90deg, var(--heading), var(--action), var(--heading)) !important;
+}
+.shopfront[data-season] .brand-badge { background: var(--action); }
+.shopfront[data-season] .site-header :is(.shop-nav, .search-box, .search-box input) { color: var(--heading); }
+.shopfront[data-season] .season-kicker { background-color: var(--action); }
+.shopfront[data-season] .season-explore { background: var(--ss-accent); color: var(--heading); }
+.shopfront[data-season] .season-explore:hover { background: white; }
+.shopfront[data-season] :is(.page-title, .section-title, .filter-group-title, .form-label) {
+  color: var(--heading);
+}
+.shopfront[data-season][data-font="serif"] :is(.page-title, .section-title) {
+  font-family: Cambria, Georgia, "Times New Roman", serif;
+  letter-spacing: -.015em;
+}
+.shopfront[data-season] .eyebrow { display: flex; align-items: center; gap: 9px; }
+.shopfront[data-season] .eyebrow::before {
+  content: "";
+  height: 2px;
+  width: 26px;
+  background: var(--ss-main);
+}
+
+/* Low specificity lets selected, hover, status and disabled colors win. */
+:where(.shopfront[data-season]) :is(.text-\[\#444\], .text-\[\#555\], .text-slate-800, .text-slate-900, .text-slate-700) {
+  color: var(--copy);
+}
+:where(.shopfront[data-season]) :is(.text-\[\#666\], .text-\[\#767676\], .text-\[\#888\], .text-slate-500, .text-slate-600, .text-ink-muted) {
+  color: var(--subtle);
+}
+:where(.shopfront[data-season]) :is(.border-\[\#eee\], .border-\[\#ddd\], .border-\[\#e5e5e5\], .border-slate-200, .product-card-stats) {
+  border-color: var(--line);
+}
+:where(.shopfront[data-season]) :is(.bg-\[\#fafafa\], .bg-\[\#f8f8f8\], .bg-\[\#f7f7f8\], .bg-slate-50) {
+  background-color: var(--soft);
+}
+.shopfront[data-season] :is(.panel, .filter-panel, .summary-card, .state-box, .auth-card, .product-card, .category-tile, .chat-panel, dialog) {
+  border-color: var(--line);
+  background-color: var(--surface);
+  border-radius: var(--card-radius);
+  box-shadow: var(--depth);
+}
+.shopfront[data-season] :is(.product-card, .category-tile) { overflow: hidden; }
+.shopfront[data-season] :is(.product-card, .category-tile):is(:hover, :focus-within) {
+  border-color: rgb(var(--fh-brand) / .55);
+  box-shadow: 0 6px 20px rgb(var(--fh-ink) / .12);
+}
+.shopfront[data-season] :is(.product-card-info strong, .chat-price) { color: var(--action); }
+.shopfront[data-season] :is(.product-card, .category-tile) :is(span.bg-brand, span.bg-ink) { border-radius: 4px; }
+.shopfront[data-season] .summary-card {
+  background: linear-gradient(var(--ss-main), var(--ss-main)) top / 100% 3px no-repeat, var(--surface);
+}
+.shopfront[data-season] :is(.panel, .summary-card, .filter-panel) h2 { color: var(--heading); }
+.shopfront[data-season] .summary-card .border-t { border-color: var(--line); }
+.shopfront[data-season] article.panel { align-items: center; }
+.shopfront[data-season] article.panel img { border-radius: calc(var(--card-radius) * .65); }
+.shopfront[data-season] article.panel .text-slate-400:not(:hover) { color: var(--subtle); }
+.shopfront[data-season] :is(.account-nav.active, .account-nav:hover, .border-brand.bg-red-50, .bg-\[\#fff5f5\], .search-box .bg-red-50) {
+  background-color: var(--tint);
+}
+.shopfront[data-season] .account-nav { border-radius: 0 var(--control-radius) var(--control-radius) 0; }
+
+/* Buying, filtering and form controls */
+.shopfront[data-season] :is(.btn-primary, .btn-secondary, .btn-outline, .season-explore, button.bg-ink) {
+  border-radius: var(--control-radius);
+  transition: background-color .18s, border-color .18s, color .18s, box-shadow .18s;
+}
+.shopfront[data-season] .btn-primary:not(:disabled) {
+  background-color: var(--action);
+  box-shadow: 0 3px 9px rgb(var(--fh-brand) / .15);
+}
+.shopfront[data-season] .btn-primary:not(:disabled):hover { background-color: var(--heading); }
+.shopfront[data-season] .btn-secondary { background-color: var(--heading); }
+.shopfront[data-season] .btn-secondary:hover { background-color: var(--action); }
+.shopfront[data-season] .btn-outline:not(.border-brand) { border-color: rgb(var(--fh-ink) / .55); }
+.shopfront[data-season] .btn-outline:hover { background-color: var(--tint); color: var(--action); border-color: var(--action); }
+.shopfront[data-season] :is(.field, .quantity-control, .product-quantity, .pager, .option-btn, .size-chip, select) {
+  border-radius: min(var(--control-radius), 10px);
+}
+.shopfront[data-season] :is(.quantity-control, .product-quantity, .field, select, .size-chip:not(.active), .pager:not(.active), .option-btn:not([aria-pressed="true"])) {
+  border-color: rgb(var(--fh-ink) / .29);
+}
+.shopfront[data-season] :is(.field, select, .size-chip, .pager, .option-btn):is(:hover:not(:disabled), :focus) {
+  border-color: var(--action);
+}
+.shopfront[data-season] :is(.field, select):focus { box-shadow: 0 0 0 3px rgb(var(--fh-brand) / .12); }
+.shopfront[data-season] :is(.quantity-control, .product-quantity) { background-color: var(--soft); }
+.shopfront[data-season] :is(.quantity-control, .product-quantity) button { color: var(--action); border-radius: inherit; }
+.shopfront[data-season] :is(.quantity-control, .product-quantity) button:enabled:hover { background-color: var(--tint); }
+.shopfront[data-season] :is(.size-chip, .pager).active { background-color: var(--action); border-color: var(--action); }
+.shopfront[data-season] .field-error { color: #b42318; }
+.shopfront[data-season] .qr-scan-line {
+  background: linear-gradient(90deg, transparent, var(--action), transparent);
+  box-shadow: 0 0 8px rgb(var(--fh-brand) / .45);
+}
+
+/* Support and newsletter */
+.shopfront[data-season] .chat-fab { background: var(--heading); box-shadow: 0 3px 12px rgb(var(--fh-ink) / .22); }
+.shopfront[data-season] .chat-fab:hover { background: var(--action); }
+.shopfront[data-season] .chat-message-bot { border-color: var(--line); background-color: var(--soft); }
+.shopfront[data-season] .chat-message-user { background-color: var(--action); }
+.shopfront[data-season] .store-footer { background: var(--soft); border-color: var(--line); }
+.shopfront[data-season] .newsletter-strip { background: var(--ribbon); border-top: 3px solid var(--ss-accent); }
+.shopfront[data-season] .newsletter-strip h3 + p { color: white; opacity: .88; }
+.shopfront[data-season] .newsletter-strip input { border-radius: var(--control-radius) 0 0 var(--control-radius); }
+.shopfront[data-season] .newsletter-strip button {
+  background-color: var(--ss-accent);
+  color: var(--heading);
+  border-radius: 0 var(--control-radius) var(--control-radius) 0;
+}
+.shopfront[data-season] .newsletter-strip button:hover { background-color: white; }
+.shopfront[data-season] :is(.newsletter-strip, .site-header) :focus-visible { outline-color: var(--ss-accent); }
+
+.shopfront[data-season] .season-tabs [role="tab"] { border-radius: var(--control-radius); }
+.shopfront[data-season] .season-tabs [role="tab"][aria-selected=true] { color: white; background: var(--action); border-color: var(--action); }
+.shopfront[data-season] .season-tabs [role="tab"][aria-selected=false]:hover { background: var(--tint); }
+.shopfront[data-season] .promo-strip { border-radius: var(--card-radius); background: var(--ribbon); }
+.shopfront[data-effects="off"] :is(.site-header, .season-cover)::after { animation: none; display: none; }
+.shopfront[data-effects="off"] .heart-burst { display: none; }
+.shopfront[data-effects="off"] :is(.card-stagger, .page-transition, .animate-pulse, .cart-pop) { animation: none; }
+.shopfront[data-season] .site-header .search-box {
+  border: 1px solid transparent !important;
+  background: var(--surface) !important;
+  box-shadow: none !important;
+}
+.shopfront[data-season] .site-header .search-box:focus-within {
+  background: white !important;
+  border-color: var(--ss-accent) !important;
+  box-shadow: 0 0 0 3px rgb(255 255 255 / .2) !important;
+}
+.shopfront[data-season] .site-header .search-submit { color: var(--action); }
+
+/* The picker stays legible on light, transparent and seasonal headers. */
+.appearance-trigger {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 4px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 16px;
+  letter-spacing: normal;
+  background-color: transparent;
+  color: #202020;
+}
+.appearance-trigger svg { width: 14px; height: 14px; }
+.site-header-transparent .appearance-trigger,
+.shopfront[data-season] .appearance-trigger {
+  color: #151515;
+  background-color: white;
+  box-shadow: 0 1px 4px #0002;
+}
+.appearance-trigger:hover { text-decoration: underline; text-underline-offset: 2px; }
+.shopfront[data-season] .appearance-trigger:hover { background: var(--ss-accent); color: var(--heading); }
+.appearance-picker button[aria-pressed] { min-height: 42px; }
+.appearance-picker { overscroll-behavior: contain; }
+body:has(.appearance-picker[open]) { overflow: hidden; }
+.shopfront[data-season] .site-header .shop-nav .search-box {
+  border-color: var(--line) !important;
+  background-color: var(--soft) !important;
+}
+.shopfront[data-season] .site-header .shop-nav .search-box:focus-within { border-color: var(--action) !important; }
+.shopfront[data-season] .site-header .season-bar .sb-go { color: var(--heading); }
+.shopfront[data-season] .season-fx { opacity: .72; }
+.shopfront[data-season] .season-tabs [role="tab"] { min-height: 40px; }
+.shopfront[data-season] .product-options button { border-radius: min(var(--control-radius), 10px); }
+.shopfront[data-season] .catalog-tabs button { border-radius: var(--control-radius); }
+.shopfront[data-season] .catalog-tabs button:not(.bg-ink) { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.shopfront[data-season] .catalog-tabs button:not(.bg-ink):hover { background: var(--tint); }
+.shopfront[data-season] .product-actions > button { border-radius: min(var(--control-radius), 8px); }
+.shopfront[data-season] .product-actions > button:last-child { background-color: var(--ss-accent); color: var(--heading); }
+.shopfront[data-season] .product-actions > button:last-child:hover { background-color: var(--surface); }
+.shopfront[data-season] .season-copy :is(h1, p) { text-shadow: 0 2px 8px rgb(0 0 0 / .42); }
+.shopfront[data-season] .field::placeholder, .shopfront[data-season] .newsletter-strip input::placeholder { color: var(--subtle); }
+
+@media (max-width: 1023px) {
+  .site-header .shop-nav { overscroll-behavior: contain; }
+  .shopfront .shop-nav [role="search"] { min-height: 44px; }
+  .shopfront .shop-nav .search-suggestions { max-height: 55dvh; overflow-y: auto; }
+  .shopfront .shop-nav .search-suggestions button { min-height: 36px; }
+  .shopfront .catalog-tabs { flex-wrap: wrap; gap: 6px; }
+  .shopfront .catalog-tabs button { min-height: 36px; white-space: normal; }
+  .shopfront .season-fx { opacity: .42; }
+  .shopfront .season-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shopfront .season-tabs button { justify-content: center; padding-inline: 6px; }
+  .shopfront .season-tabs button span { white-space: nowrap; }
+  .shopfront .product-actions button { min-height: 38px; letter-spacing: 0; }
+  .shopfront .quantity-control button { width: 36px; height: 38px; }
+  .shopfront .field, .shopfront .search-box input { font-size: 16px; }
+  .shopfront .search-box input::placeholder { font-size: 13px; }
+  .shopfront .size-chip { min-height: 40px; }
+  .shopfront .action-sheet { max-height: 85dvh; overscroll-behavior: contain; }
+}
+@media (max-width: 767px) {
+  .shopfront .site-topbar .container-shell { gap: 5px; padding-inline: 10px; }
+  .appearance-trigger { font-size: 11px; padding-inline: 8px; gap: 4px; }
+  .shopfront .season-bar { justify-content: flex-start; gap: 5px; }
+  .shopfront .season-bar .sb-ic { flex: none; }
+  .shopfront .season-bar .sb-x { margin-left: auto; }
+  .shopfront .season-bar .sb-go { display: none; }
+  .shopfront .season-bar .truncate { min-width: 0; }
+  .shopfront :is(.btn-primary,.btn-outline,.btn-secondary) { padding-inline: 12px; min-height: 44px; }
+  .shopfront :is(.panel,.summary-card,.filter-panel) { padding: 16px; min-width: 0; }
+  .shopfront .panel, .shopfront .summary-card { overflow-wrap: anywhere; }
+  .shopfront article.panel { gap: 10px; padding: 12px; }
+  .shopfront .panel input[type="checkbox"] { width: 18px; height: 18px; flex-shrink: 0; }
+  .shopfront .panel input[type="radio"] { width: 18px; height: 18px; flex-shrink: 0; }
+  .shopfront .panel .form-label { min-width: 0; }
+  .shopfront .panel .form-label select { max-width: 100%; }
+  .shopfront .chat-widget { bottom: max(10px, env(safe-area-inset-bottom)); right: 10px; }
+  .shopfront .chat-widget .chat-panel { width: calc(100vw - 20px); height: min(72dvh, 540px); }
+  .shopfront .chat-fab { width: 42px; height: 42px; }
+  .shopfront .store-footer { margin-top: 40px; }
+  .shopfront .store-footer .grid { column-gap: 16px; padding-block: 32px; }
+  .shopfront .store-footer .btn-secondary { font-size: 11px; padding-inline: 6px; }
+  .shopfront .newsletter-strip button { padding-inline: 14px; }
+  .shopfront .product-actions { gap: 4px; padding: 5px; }
+  .shopfront .product-actions button { padding-inline: 2px; }
+  .shopfront .search-box input { width: 0; }
+}
+@media (max-width: 379px) {
+  .shopfront .panel a.shrink-0 img { width: 62px; height: 80px; }
+  .shopfront article.panel { gap: 8px; padding: 10px; }
+  .shopfront .quantity-control span { min-width: 26px; }
+  .shopfront .appearance-picker { padding: 14px; }
+  .shopfront .appearance-picker button[aria-pressed] { padding-inline: 6px; gap: 5px; }
+  .shopfront .site-header .header-icon-button { width: 32px; }
+  .shopfront .store-footer .grid { grid-template-columns: 1fr; }
+  .shopfront .panel .btn-outline { white-space: normal; }
+  .shopfront .season-bar .sb-ic { display: none; }
+}
+
+@media (max-width: 767px) {
+  .theme-editor section { min-width: 0; padding: 12px; }
+  .theme-editor .field, .theme-editor select, .theme-editor input:not([type="checkbox"]), .theme-editor textarea {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 16px;
+  }
+  .theme-editor details summary { min-height: 36px; padding-block: 7px; }
+  .theme-editor .sticky { padding-bottom: max(.5rem, env(safe-area-inset-bottom)); }
+  .theme-editor .sticky button { padding-inline: 12px; min-height: 44px; }
+  .theme-editor :is(input, textarea, select, summary) { scroll-margin-bottom: 120px; }
+  .theme-editor .shopfront .btn-primary { min-height: 34px; }
+}

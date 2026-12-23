@@ -9,6 +9,10 @@ import { useAuthStore } from '../stores/authStore';
 import { useCartStore } from '../stores/cartStore';
 import type { Address } from '../types/models';
 
+// jsdom does not implement native modal methods.
+HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+
 afterEach(cleanup);
 
 const mockUser = {
@@ -68,29 +72,82 @@ describe('Chức năng địa chỉ đã lưu trong thanh toán', () => {
       </MemoryRouter>,
     );
 
-    // Block địa chỉ đã lưu phải hiển thị
-    await waitFor(() => {
-      expect(screen.getByText(/ĐỊA CHỈ NHẬN HÀNG ĐÃ LƯU/)).toBeInTheDocument();
-    });
+    expect(await screen.findByText('123 Phố Cổ, Phường Hoàn Kiếm, Thành phố Hà Nội')).toBeInTheDocument();
+    expect(screen.getByText('Trần Văn A')).toBeInTheDocument();
+    expect(screen.getByText('0901234567')).toBeInTheDocument();
+    expect(screen.getByText('Mặc định')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Họ tên người nhận/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    const note = screen.getByLabelText(/Ghi chú đơn hàng/);
+    expect(note).toHaveAttribute('rows', '2');
+    fireEvent.change(note, { target: { value: 'Gọi trước khi giao' } });
+    fireEvent.click(screen.getByRole('button', { name: /Thêm địa chỉ mới/ }));
+    expect(screen.getByLabelText(/Địa chỉ chi tiết/)).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+    expect(note).toHaveValue('Gọi trước khi giao');
+    expect(screen.queryByLabelText(/Địa chỉ chi tiết/)).not.toBeInTheDocument();
+  });
 
-    // Form phải được điền tự động từ địa chỉ mặc định
-    await waitFor(() => {
-      const recipientInput = screen.getByLabelText(/Họ tên người nhận/i) as HTMLInputElement;
-      expect(recipientInput.value).toBe('Trần Văn A');
-    });
+  it('sửa địa chỉ trực tiếp, không nhân đôi bản ghi hoặc làm mất ghi chú', async () => {
+    await addressService.save(mockUser.id, { id: 'home', recipientName: 'Nguyễn A', phone: '0987654321',
+      detail: 'Số 12', province: 'Thành phố Hà Nội', ward: 'Phường Ba Đình', isDefault: true });
+    render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><CheckoutPage /></QueryClientProvider></MemoryRouter>);
+    const edit = await screen.findByRole('button', { name: 'Sửa' });
+    const note = screen.getByLabelText(/Ghi chú đơn hàng/);
+    fireEvent.change(note, { target: { value: 'Giao buổi sáng' } });
+    fireEvent.click(edit);
+    const dialog = within(screen.getByRole('dialog', { name: 'Sửa địa chỉ' }));
+    const detail = dialog.getByLabelText(/Địa chỉ chi tiết/);
+    expect(detail).toHaveValue('Số 12');
+    fireEvent.change(detail, { target: { value: 'Số 68' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Cập nhật và dùng' }));
+    expect(await screen.findByText(/Số 68,/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(note).toHaveValue('Giao buổi sáng');
+    expect(await addressService.list(mockUser.id)).toMatchObject([{ id: 'home', detail: 'Số 68', isDefault: true }]);
+    expect(await orderService.list(mockUser.id)).toHaveLength(0);
+  });
 
-    await waitFor(() => {
-      const detailInput = screen.getByLabelText(/Địa chỉ chi tiết/i) as HTMLInputElement;
-      expect(detailInput.value).toBe('123 Phố Cổ');
-    });
+  it('dùng địa chỉ mới một lần hoặc lưu làm mặc định từ popup', async () => {
+    await addressService.save(mockUser.id, { id: 'home', recipientName: 'Nguyễn A', phone: '0987654321',
+      detail: 'Số 12', province: 'Thành phố Hà Nội', ward: 'Phường Ba Đình', isDefault: true });
+    render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><CheckoutPage /></QueryClientProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ mới' }));
+    fireEvent.change(screen.getByLabelText(/Tỉnh \/ Thành phố/), { target: { value: 'ha noi' } });
+    fireEvent.click(screen.getByRole('option', { name: 'Thành phố Hà Nội' }));
+    fireEvent.change(screen.getByLabelText(/Phường \/ Xã/), { target: { value: 'ba dinh' } });
+    fireEvent.click(screen.getByRole('option', { name: 'Phường Ba Đình' }));
+    fireEvent.change(screen.getByLabelText(/Địa chỉ chi tiết/), { target: { value: 'Số 98' } });
+    fireEvent.click(screen.getByLabelText('Lưu vào sổ địa chỉ'));
+    fireEvent.click(screen.getByRole('button', { name: 'Dùng cho đơn này' }));
+    expect(await screen.findByText(/Số 98,/)).toBeInTheDocument();
+    expect(await addressService.list(mockUser.id)).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa' }));
+    fireEvent.click(screen.getByLabelText('Lưu vào sổ địa chỉ'));
+    fireEvent.click(screen.getByLabelText('Đặt làm địa chỉ mặc định'));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu và dùng' }));
+    expect(await screen.findByText('Mặc định')).toBeInTheDocument();
+    const saved = await addressService.list(mockUser.id);
+    expect(saved).toHaveLength(2);
+    expect(saved.filter(item => item.isDefault)).toMatchObject([{ detail: 'Số 98' }]);
+    expect(await orderService.list(mockUser.id)).toHaveLength(0);
+  });
 
-    // Nút lưu địa chỉ phải hiện diện
-    expect(screen.getByText('Lưu địa chỉ hiện tại vào sổ địa chỉ')).toBeInTheDocument();
-
-    // Checkbox ghi nhớ địa chỉ phải hiện diện
-    expect(
-      screen.getByLabelText(/Ghi nhớ và lưu địa chỉ này vào sổ địa chỉ/i),
-    ).toBeInTheDocument();
+  it('gửi đúng người nhận của địa chỉ được chọn, kể cả khi khác hồ sơ', async () => {
+    const home = { id: 'home', recipientName: 'Nguyễn A', phone: '0987654321', detail: 'Số 12',
+      province: 'Thành phố Hà Nội', ward: 'Phường Ba Đình', isDefault: true };
+    const office = { ...home, id: 'office', recipientName: 'Nguyễn B', phone: '0902222222', detail: 'Số 34', isDefault: false };
+    await addressService.save(mockUser.id, home);
+    await addressService.save(mockUser.id, office);
+    render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><CheckoutPage /></QueryClientProvider></MemoryRouter>);
+    expect(await screen.findByText('Nguyễn A')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Thay đổi' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Nguyễn B/ }));
+    expect(screen.queryByText('Mặc định')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đặt hàng' }));
+    await waitFor(async () => expect((await orderService.list(mockUser.id))[0]?.shippingAddress)
+      .toMatchObject({ recipientName: 'Nguyễn B', phone: '0902222222', detail: 'Số 34' }));
+    expect(await addressService.list(mockUser.id)).toHaveLength(2);
   });
 
   it('cho phép lưu địa chỉ hiện tại vào sổ địa chỉ', async () => {
@@ -103,7 +160,9 @@ describe('Chức năng địa chỉ đã lưu trong thanh toán', () => {
       </MemoryRouter>,
     );
 
-    // Điền form
+    fireEvent.click(await screen.findByRole('button', { name: 'Văn phòng' }));
+    expect(screen.getByRole('button', { name: 'Văn phòng' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Lưu vào sổ địa chỉ')).toBeChecked();
     fireEvent.change(screen.getByLabelText(/Họ tên người nhận/i), {
       target: { value: 'Lê Thị B' },
     });
@@ -116,19 +175,15 @@ describe('Chức năng địa chỉ đã lưu trong thanh toán', () => {
 
     // Chọn Tỉnh và Phường hợp lệ
     const provinceSelect = screen.getByLabelText(/Tỉnh \/ Thành phố/i);
-    fireEvent.change(provinceSelect, { target: { value: 'Thành phố Hà Nội' } });
-
+    fireEvent.change(provinceSelect, { target: { value: 'ha noi' } });
+    fireEvent.click(screen.getByRole('option', { name: 'Thành phố Hà Nội' }));
     const wardSelect = screen.getByLabelText(/Phường \/ Xã/i);
-    fireEvent.change(wardSelect, { target: { value: 'Phường Ba Đình' } });
-
-    // Bấm lưu địa chỉ
-    const saveBtn = screen.getByText('Lưu địa chỉ hiện tại vào sổ địa chỉ');
-    fireEvent.click(saveBtn);
-
-    // Xác nhận thông báo thành công
-    await waitFor(() => {
-      expect(screen.getByText(/Đã lưu địa chỉ thành công vào sổ địa chỉ/i)).toBeInTheDocument();
-    });
+    fireEvent.change(wardSelect, { target: { value: 'ba dinh' } });
+    fireEvent.keyDown(wardSelect, { key: 'Enter' });
+    expect(wardSelect).toHaveValue('Phường Ba Đình');
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu ngay' }));
+    expect(await screen.findByText('Đã lưu địa chỉ vào sổ địa chỉ.')).toBeInTheDocument();
+    expect(screen.getByText('Văn phòng')).toBeInTheDocument();
 
     // Kiểm tra trong service địa chỉ đã được lưu
     const saved = await addressService.list('test-user-1');
@@ -167,7 +222,7 @@ describe('Chỉnh sản phẩm trong phần thanh toán', () => {
         </QueryClientProvider>
       </MemoryRouter>,
     );
-    await waitFor(() => expect(screen.getByLabelText(/Địa chỉ chi tiết/i)).toHaveValue('123 Phố Cổ'));
+    expect(await screen.findByText(/123 Phố Cổ/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Giảm số lượng Áo thun/ }));
     fireEvent.click(screen.getByRole('button', { name: /Xóa Tất nam/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đặt hàng' }));
@@ -180,7 +235,7 @@ describe('Chỉnh sản phẩm trong phần thanh toán', () => {
     expect(await orderService.list(mockUser.id)).toHaveLength(1);
   });
 
-  it('tính lại đơn khi sửa hoặc xóa sản phẩm và giữ nguyên giỏ hàng', () => {
+  it('tính lại đơn khi sửa hoặc xóa sản phẩm và giữ nguyên giỏ hàng', async () => {
     const [shirt] = useCartStore.getState().items;
     const originalCart = [
       { ...shirt, availableStock: 2 },
@@ -199,7 +254,7 @@ describe('Chỉnh sản phẩm trong phần thanh toán', () => {
     const summary = within(screen.getByRole('complementary'));
     const decrease = summary.getByRole('button', { name: /Giảm số lượng Áo thun cổ tròn/ });
     const increase = summary.getByRole('button', { name: /Tăng số lượng Áo thun cổ tròn/ });
-    const address = screen.getByLabelText(/Địa chỉ chi tiết/i);
+    const address = await screen.findByLabelText(/Địa chỉ chi tiết/i);
     fireEvent.change(address, { target: { value: '456 Phố Mới' } });
 
     expect(decrease).toBeDisabled();

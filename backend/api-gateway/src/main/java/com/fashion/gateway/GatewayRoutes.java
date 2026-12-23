@@ -121,6 +121,7 @@ public class GatewayRoutes {
             return authUrl;
         }
         if (matches(path, "/api/v1/reviews") || matches(path, "/api/v1/products") || matches(path, "/api/v1/categories")
+                || matches(path, "/api/v1/store-theme") || matches(path, "/api/v1/admin/store-theme")
                 || matches(path, "/api/v1/banners") || matches(path, "/api/v1/media")
                 || matches(path, "/api/v1/wishlist") || matches(path, "/api/v1/home-categories")
                 || matches(path, "/api/v1/admin/products")

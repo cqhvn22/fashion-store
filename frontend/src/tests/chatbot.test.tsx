@@ -122,7 +122,7 @@ describe('Chat dùng API AI', () => {
       expect(img.closest('a')).toBe(link);
       expect(img).toHaveAttribute('src', '/' + code + '.jpg');
     }
-    expect(container.textContent).not.toMatch(/[\[\]*_]|SP\d/);
+    expect(container.textContent).not.toMatch(/[[\]*_]|SP\d/);
     expect(screen.getByText('269.000 đ')).toBeInTheDocument();
     expect(screen.getByText('229.000 đ')).toBeInTheDocument();
   });

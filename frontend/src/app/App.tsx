@@ -1,3 +1,6 @@
+import { refreshShopping, shoppingScope, useShoppingSync } from '../services/shoppingSync';
+import { AdminSeasons } from '../features/admin/AdminSeasons';
+import { SeasonPage } from '../features/season/SeasonComponents';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { MainLayout, AdminLayout } from '../components/layout';
 import { HomePage, CatalogPage, ProductDetailPage } from '../features/catalog/CatalogPages';
@@ -69,6 +72,9 @@ function ProtectedRoute({
 export function App() {
   const location = useLocation();
   useLayoutEffect(() => { window.scrollTo(0, 0); }, [location.pathname, location.search]);
+  const inAdmin = /^\/admin(?:\/|$)/i.test(location.pathname);
+  useLayoutEffect(() => { shoppingScope.setState({ active: !inAdmin }); }, [inAdmin]);
+  const shopping = useShoppingSync();
   const ready = useAuthStore((state) => state.ready);
   const restoreAuth = useAuthStore((state) => state.restoreAuth);
   useEffect(() => {
@@ -77,11 +83,16 @@ export function App() {
     window.addEventListener('fashionhub-auth-expired', ended);
     return () => window.removeEventListener('fashionhub-auth-expired', ended);
   }, [restoreAuth]);
-  if (!ready) return <div className="min-h-screen grid place-items-center text-slate-600">Đang mở cửa hàng...</div>;
+  if (!ready || (!inAdmin && shopping.loading)) return <div className="min-h-screen grid place-items-center text-slate-600">Đang mở cửa hàng...</div>;
   return (
+    <>
+    {!inAdmin && shopping.failed && <div role="alert" className="fixed bottom-4 left-4 z-50 max-w-xs bg-white border p-3 shadow-md text-sm">
+      Chưa đồng bộ được giỏ hàng và yêu thích. <button className="underline text-brand" onClick={() => void refreshShopping()}>Thử lại</button>
+    </div>}
     <Routes>
       <Route element={<MainLayout />}>
         <Route path="/" element={<HomePage />} />
+        <Route path="/seasons/:season?" element={<SeasonPage />} />
         <Route path="/products" element={<CatalogPage />} />
         <Route path="/products/:slug" element={<ProductDetailPage />} />
         <Route path="/search" element={<CatalogPage mode="search" />} />
@@ -91,7 +102,7 @@ export function App() {
           path="/checkout"
           element={
             <ProtectedRoute>
-              <CheckoutPage />
+              <CheckoutPage key={location.search} />
             </ProtectedRoute>
           }
         />
@@ -175,6 +186,7 @@ export function App() {
         <Route path="categories" element={<AdminCategories />} />
         <Route path="home-categories" element={<AdminHomeCategories />} />
         <Route path="email" element={<AdminEmailCampaigns />} />
+        <Route path="seasons" element={<AdminSeasons />} />
         <Route path="banners" element={<AdminBanners />} />
         <Route path="inventory" element={<AdminInventory />} />
         <Route path="orders" element={<AdminOrders />} />
@@ -186,5 +198,6 @@ export function App() {
         <Route path="users" element={<AdminUsers />} />
       </Route>
     </Routes>
+    </>
   );
 }

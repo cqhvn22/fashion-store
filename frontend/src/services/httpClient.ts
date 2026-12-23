@@ -7,7 +7,10 @@ export const useDbOrders = import.meta.env.VITE_USE_DB_ORDERS === 'true' || !moc
 export const useDbAi = import.meta.env.VITE_USE_DB_AI === 'true' || !mockMode;
 const legacyAccessKey = 'fashionhub_access_token';
 const refreshKey = 'fashionhub_refresh_token';
-const baseURL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080/api/v1';
+const configuredBase = import.meta.env.VITE_API_BASE_URL ?? '/api/v1';
+// A phone on the LAN must call the current web host, not its own loopback interface.
+export const baseURL = /^https?:\/\/(localhost|127\.0\.1):8080\/api\/v1\/?$/.test(configuredBase)
+  && !['localhost', '127.0.0.1'].includes(window.location.hostname) ? '/api/v1' : configuredBase;
 let accessToken: string | null = null;
 export function hasAccessToken() { return accessToken !== null; }
 export function currentAccessToken() { return accessToken; }
@@ -50,6 +53,7 @@ httpClient.interceptors.response.use(
   (response) => response,
   async (error: unknown) => {
     if (axios.isAxiosError(error)) {
+      if (error.config?.signal?.aborted) return Promise.reject(error);
       const original = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
       if (error.response?.status === 401 && !original?.url?.startsWith('/auth/')) {
         if (original && !original._retry && savedRefreshToken()) {
@@ -72,12 +76,12 @@ httpClient.interceptors.response.use(
       }
       const data = error.response?.data as (Partial<ApiError> & { detail?: string }) | undefined;
       return Promise.reject(
-        new Error(
+        Object.assign(new Error(
           data?.message ?? data?.detail ??
             (error.response?.status === 403
               ? 'Bạn không có quyền thực hiện thao tác này.'
               : 'Không thể kết nối máy chủ. Vui lòng thử lại.'),
-        ),
+        ), { status: error.response?.status }),
       );
     }
     return Promise.reject(error);

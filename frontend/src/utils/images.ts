@@ -1,24 +1,53 @@
 import type { SyntheticEvent } from 'react';
 
-export function showProductPlaceholder(event: SyntheticEvent<HTMLImageElement>) {
-  const image = event.currentTarget;
-  if (image.getAttribute('src') !== '/images/product-placeholder.svg') {
-    image.src = '/images/product-placeholder.svg';
-  }
+const placeholder = '/images/product-placeholder.svg';
+const recovery = new WeakMap<HTMLImageElement, string>();
+
+/** Retry in the background so a failed request never flashes a broken image.
+ * Stop when a product, variant or route changed, or the retry budget is spent. */
+function recover(image: HTMLImageElement, original: string) {
+  if (image.getAttribute('src') === placeholder) return;
+  image.src = placeholder;
+  if (!original || original === placeholder || !image.isConnected) return;
+  recovery.set(image, original);
+  const candidates = [...new Set([getCardImageUrl(original), original, getThumbnailUrl(original)])];
+  const current = () => image.isConnected && recovery.get(image) === original && image.getAttribute('src') === placeholder;
+  const retry = (index: number) => {
+    if (index >= candidates.length) return;
+    window.setTimeout(() => {
+      if (!current()) return;
+      const probe = new Image();
+      probe.onload = () => {
+        if (!current()) return;
+        recovery.delete(image);
+        image.src = probe.src;
+      };
+      probe.onerror = () => { if (current()) retry(index + 1); };
+      const url = candidates[index];
+      probe.src = url.startsWith('/images/products/') || url.startsWith('/api/v1/media/')
+        ? url + (url.includes('?') ? '&' : '?') + 'retry=' + (index + 1)
+        : url;
+    }, 450 * (index + 1) + Math.floor(Math.random() * 200));
+  };
+  retry(0);
 }
 
-/** Try the original image once, then stop at the placeholder. */
+export function showProductPlaceholder(event: SyntheticEvent<HTMLImageElement>) {
+  const image = event.currentTarget;
+  recover(image, image.getAttribute('src') ?? '');
+}
+
 export function showOriginalOrPlaceholder(
   event: SyntheticEvent<HTMLImageElement>, originalUrl?: string | null,
 ) {
   const image = event.currentTarget;
   const current = image.getAttribute('src');
-  if (current === '/images/product-placeholder.svg') return;
+  if (current === placeholder) return;
   if (originalUrl && current !== originalUrl) {
     image.src = originalUrl;
     return;
   }
-  image.src = '/images/product-placeholder.svg';
+  recover(image, originalUrl || current || '');
 }
 
 /**

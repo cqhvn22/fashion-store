@@ -1,3 +1,5 @@
+import type { ViteDevServer } from 'vite';
+import type { Order } from './src/types/models';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
@@ -7,15 +9,15 @@ function devMockSyncPlugin() {
   const syncDir = path.resolve(__dirname, '.dev-cache');
   return {
     name: 'dev-mock-sync',
-    configureServer(server: any) {
-      server.middlewares.use((req: any, res: any, next: any) => {
+    configureServer(server: ViteDevServer) {
+      server.middlewares.use((req, res, next) => {
         const match = req.url?.match(/^\/api\/dev-mock\/([a-zA-Z0-9_-]+)/);
         if (!match) return next();
         const key = match[1];
         if (!fs.existsSync(syncDir)) {
           try {
             fs.mkdirSync(syncDir, { recursive: true });
-          } catch {}
+          } catch { /* Working without a local mock cache is allowed. */ }
         }
         const filePath = path.resolve(syncDir, `${key}.json`);
 
@@ -27,7 +29,7 @@ function devMockSyncPlugin() {
               res.end(data);
               return;
             }
-          } catch {}
+          } catch { /* Working without a local mock cache is allowed. */ }
           res.setHeader('Content-Type', 'application/json');
           res.end('null');
           return;
@@ -35,7 +37,7 @@ function devMockSyncPlugin() {
 
         if (req.method === 'POST') {
           let body = '';
-          req.on('data', (chunk: any) => {
+          req.on('data', (chunk: Buffer) => {
             body += chunk;
           });
           req.on('end', () => {
@@ -44,7 +46,7 @@ function devMockSyncPlugin() {
                 const incoming = JSON.parse(body);
                 if (!Array.isArray(incoming)) throw new Error('Invalid orders');
                 const saved = fs.existsSync(filePath) ? JSON.parse(fs.readFileSync(filePath, 'utf-8')) : [];
-                const merged = new Map<string, any>();
+                const merged = new Map<string, Order>();
                 for (const order of [...(Array.isArray(saved) ? saved : []), ...incoming]) {
                   if (!order?.id) continue;
                   const current = merged.get(order.id);
@@ -60,9 +62,9 @@ function devMockSyncPlugin() {
               }
               res.setHeader('Content-Type', 'application/json');
               res.end(JSON.stringify({ success: true }));
-            } catch (err: any) {
+            } catch (err) {
               res.statusCode = 500;
-              res.end(JSON.stringify({ error: err?.message }));
+              res.end(JSON.stringify({ error: err instanceof Error ? err.message : 'Cannot save mock data' }));
             }
           });
           return;
@@ -81,8 +83,8 @@ function productImageCachePlugin() {
   };
   return {
     name: 'product-image-cache',
-    configureServer(server: any) {
-      server.middlewares.use((req: any, res: any, next: any) => {
+    configureServer(server: ViteDevServer) {
+      server.middlewares.use((req, res, next) => {
         if (req.method !== 'GET' && req.method !== 'HEAD') return next();
         let pathname: string;
         try {
@@ -118,6 +120,18 @@ function productImageCachePlugin() {
 }
 
 export default defineConfig({
+  server: {
+    proxy: {
+      '/api/v1': {
+        target: 'http://127.0.0.1:8080',
+        configure(proxy) {
+          proxy.on('proxyReq', (request, incoming) => {
+            if (incoming.headers.origin === `http://${incoming.headers.host}`) request.removeHeader('origin');
+          });
+        },
+      },
+    },
+  },
   plugins: [react(), devMockSyncPlugin(), productImageCachePlugin()],
   test: { environment: 'jsdom', setupFiles: './src/tests/setup.ts', testTimeout: 10000 },
 });

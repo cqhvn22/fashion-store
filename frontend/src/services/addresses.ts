@@ -1,3 +1,4 @@
+import { createUuid } from './storage';
 import type { Address } from '../types/models';
 import { httpClient, useDbAuth } from './httpClient';
 import { readLocal, writeLocal } from './storage';
@@ -22,7 +23,7 @@ export const addressService = {
       return data.data;
     }
     const addresses = await this.list(userId);
-    const saved = { ...address, id: address.id ?? crypto.randomUUID(),
+    const saved = { ...address, id: address.id ?? createUuid(),
       isDefault: address.isDefault ?? addresses.length === 0 };
     const next = address.id && addresses.some((item) => item.id === address.id)
       ? addresses.map((item) => item.id === address.id ? saved : item)

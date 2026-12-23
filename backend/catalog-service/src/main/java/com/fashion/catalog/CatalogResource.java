@@ -220,9 +220,10 @@ public class CatalogResource {
             @QueryParam("q") String query, @QueryParam("minPrice") Long minPrice,
             @QueryParam("maxPrice") Long maxPrice, @QueryParam("size") String size,
             @QueryParam("color") String color, @QueryParam("sort") String sort,
+            @QueryParam("sale") boolean sale,
             @DefaultValue("1") @QueryParam("page") int page,
             @DefaultValue("12") @QueryParam("limit") int limit) {
-        return search(false, category, query, minPrice, maxPrice, size, color, sort, page, limit);
+        return search(false, category, query, minPrice, maxPrice, size, color, sort, sale, page, limit);
     }
 
     @GET @Path("/products/suggestions")
@@ -265,7 +266,7 @@ public class CatalogResource {
             }
             case "sale" -> scope = " AND EXISTS (SELECT 1 FROM product_variants v "
                     + "JOIN current_variant_prices cp ON cp.variant_id=v.id WHERE v.product_id=p.id "
-                    + "AND v.is_active AND cp.effective_price<v.price)";
+                    + "AND v.is_active AND v.stock_quantity>v.reserved_quantity AND cp.effective_price<v.price)";
             case "category" -> {
                 Map<String, Object> config = Sql.one(database, "SELECT hc.* FROM home_categories hc "
                         + "WHERE hc.id=? AND hc.is_active AND hc.category_id IN (" + VISIBLE_CATEGORY_IDS + ")", showcaseId);
@@ -300,7 +301,7 @@ public class CatalogResource {
     public Map<String, Object> adminProducts(@QueryParam("q") String query,
             @DefaultValue("1") @QueryParam("page") int page,
             @DefaultValue("12") @QueryParam("limit") int limit) {
-        return search(true, null, query, null, null, null, null, null, page, limit);
+        return search(true, null, query, null, null, null, null, null, false, page, limit);
     }
 
     @GET @Path("/products/slug/{slug}")
@@ -352,6 +353,14 @@ public class CatalogResource {
         }
         aiIndex.productChanged();
         return Api.ok(Map.of("success", true));
+    }
+
+    @GET @Path("/wishlist/ids")
+    @RolesAllowed({"USER", "ADMIN"})
+    public Map<String, Object> wishlistIds() {
+        return Api.ok(Sql.list(database, "SELECT w.product_id FROM wishlist_items w JOIN products p "
+                + "ON p.id=w.product_id WHERE w.user_id=? AND p.status='ACTIVE' ORDER BY w.created_at DESC", userId())
+                .stream().map(row -> row.get("productId")).toList());
     }
 
     @GET @Path("/wishlist")
@@ -423,7 +432,7 @@ public class CatalogResource {
     }
 
     private Map<String, Object> search(boolean admin, String category, String query, Long minPrice,
-            Long maxPrice, String size, String color, String sort, int page, int limit) {
+            Long maxPrice, String size, String color, String sort, boolean sale, int page, int limit) {
         Api.require(page >= 1 && limit >= 1 && limit <= 100, 400, "INVALID_PAGE", "Phân trang không hợp lệ");
         StringBuilder where = new StringBuilder(admin ? " WHERE 1=1" : " WHERE p.status='ACTIVE'");
         if (!admin) where.append(" AND p.category_id IN (").append(VISIBLE_CATEGORY_IDS).append(")");
@@ -441,21 +450,18 @@ public class CatalogResource {
                     + "SELECT id FROM descendants)");
             args.add(category);
         }
-        if (minPrice != null) {
-            where.append(" AND (SELECT min(cp.effective_price) FROM product_variants v JOIN current_variant_prices cp ON cp.variant_id=v.id WHERE v.product_id=p.id AND v.is_active)>=?");
-            args.add(minPrice);
-        }
-        if (maxPrice != null) {
-            where.append(" AND (SELECT min(cp.effective_price) FROM product_variants v JOIN current_variant_prices cp ON cp.variant_id=v.id WHERE v.product_id=p.id AND v.is_active)<=?");
-            args.add(maxPrice);
-        }
-        if (size != null && !size.isBlank()) {
-            where.append(" AND EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.size=? AND v.is_active AND v.stock_quantity>v.reserved_quantity)");
-            args.add(size);
-        }
-        if (color != null && !color.isBlank()) {
-            where.append(" AND EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND lower(v.color)=lower(?) AND v.is_active AND v.stock_quantity>v.reserved_quantity)");
-            args.add(color);
+        // All filters must be satisfied by the same purchasable SKU.
+        boolean bySize = size != null && !size.isBlank();
+        boolean byColor = color != null && !color.isBlank();
+        if (sale || byColor || bySize || minPrice != null || maxPrice != null) {
+            where.append(" AND EXISTS (SELECT 1 FROM product_variants v JOIN current_variant_prices cp "
+                    + "ON cp.variant_id=v.id WHERE v.product_id=p.id AND v.is_active AND v.stock_quantity>v.reserved_quantity");
+            if (sale) where.append(" AND cp.effective_price<v.price");
+            if (bySize) { where.append(" AND v.size=?"); args.add(size); }
+            if (byColor) { where.append(" AND lower(v.color)=lower(?)"); args.add(color); }
+            if (minPrice != null) { where.append(" AND cp.effective_price>=?"); args.add(minPrice); }
+            if (maxPrice != null) { where.append(" AND cp.effective_price<=?"); args.add(maxPrice); }
+            where.append(")");
         }
         boolean weekly = !admin && ("weekly".equals(sort)
                 || (!hasText && (sort == null || sort.isBlank())));

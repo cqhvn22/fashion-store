@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { HomeHeroBanner } from '../features/catalog/CatalogPages';
+import { THEMES } from '../utils/season';
 import type { HomeBanner } from '../types/models';
 
 afterEach(cleanup);
@@ -30,6 +31,20 @@ const mockBanners: HomeBanner[] = [
 ];
 
 describe('HomeHeroBanner Component', () => {
+  it('ghép ảnh theo mùa và dịp lễ vào cùng thanh trượt và giữ liên kết của banner đã lưu', () => {
+    const season = {
+      key: 'tet', season: THEMES.tet, headline: 'Đón xuân', message: 'Thời trang Tết',
+      reason: 'forced', daysLeft: null,
+    } as const;
+    render(<MemoryRouter><HomeHeroBanner banners={mockBanners} season={season} /></MemoryRouter>);
+    expect(screen.getByText('01 / 03')).toBeInTheDocument();
+    const cta = screen.getByRole('link', { name: /Khám phá bộ sưu tập/ });
+    expect(cta).toHaveAttribute('href', '/seasons/tet');
+    expect(cta.closest('section')?.querySelector('img')).toHaveAttribute('src', THEMES.tet.cover);
+    fireEvent.click(screen.getByLabelText('Chuyển đến banner 2'));
+    expect(screen.getByRole('link', { name: /Khám phá ngay/ })).toHaveAttribute('href', mockBanners[0].linkUrl);
+  });
+
   it('hiển thị đầy đủ thông tin banner và bộ điều khiển slide', () => {
     render(
       <MemoryRouter>

@@ -55,7 +55,7 @@ function productOnHeading(line: string, sources: ChatSource[] = []) {
   const candidates = sources.filter(source => source.url?.startsWith('/products/'));
   const title = withoutCitations(item)
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/[*_\[\]]/g, '').normalize('NFC').trim().toLocaleLowerCase('vi');
+    .replace(/[*_[\]]/g, '').normalize('NFC').trim().toLocaleLowerCase('vi');
   const named = candidates
     .filter(source => {
       const name = source.title.normalize('NFC').trim().toLocaleLowerCase('vi');
@@ -135,7 +135,7 @@ export function FormattedChatMessage({ content, sources }: { content: string; so
             className="flex items-center gap-2 text-xs py-0.5 pl-2.5 ml-2 border-l-2 border-brand/40"
           >
             <span className="font-medium text-slate-500 min-w-16">Giá bán:</span>
-            <span className="font-bold text-red-600 text-sm">{cleanVal}</span>
+            <span className="chat-price font-bold text-red-600 text-sm">{cleanVal}</span>
           </div>,
         );
         continue;
@@ -445,9 +445,7 @@ function ChatPanel({
                             src={source.imageUrl}
                             alt={source.title}
                             className="w-10 h-10 object-cover shrink-0 border border-[#eee] bg-[#f4f4f4]"
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).src = '/images/product-placeholder.svg';
-                            }}
+                            onError={showProductPlaceholder}
                           />
                         ) : (
                           <div className="w-10 h-10 bg-[#f4f4f4] border border-[#eee] flex items-center justify-center shrink-0 text-[#767676]">
@@ -523,7 +521,7 @@ export function ChatWidget() {
   const { pathname } = useLocation();
   if (pathname === '/ai-assistant') return null;
   return (
-    <div className="fixed bottom-5 right-5 z-40">
+    <div className="chat-widget fixed bottom-5 right-5 z-40">
       {open && (
         <div className="mb-3 shadow-xl">
           <ChatPanel onClose={() => setOpen(false)} />

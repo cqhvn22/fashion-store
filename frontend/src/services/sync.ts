@@ -1,3 +1,4 @@
+import { refreshShopping } from './shoppingSync';
 import type { QueryClient } from '@tanstack/react-query';
 import { SYNC_CHANNEL_NAME, currentTabId } from './storage';
 import { useCartStore } from '../stores/cartStore';
@@ -63,7 +64,10 @@ export function setupGlobalSync(queryClient: QueryClient): () => void {
       void queryClient.invalidateQueries({ queryKey: ['admin-featured-categories'] });
     }
 
-    if (key === 'fashionhub_cart') {
+    const owner = useAuthStore.getState().user?.id;
+    if (owner && key === 'shopping:' + owner) void refreshShopping();
+    if (key === 'fashionhub_theme') void queryClient.invalidateQueries({ queryKey: ['store-theme'] });
+    if (!owner && key === 'fashionhub_cart') {
       try {
         void useCartStore.persist.rehydrate();
       } catch {
@@ -71,7 +75,7 @@ export function setupGlobalSync(queryClient: QueryClient): () => void {
       }
     }
 
-    if (key === 'fashionhub_wishlist') {
+    if (!owner && key === 'fashionhub_wishlist') {
       try {
         void useWishlistStore.persist.rehydrate();
         void queryClient.invalidateQueries({ queryKey: ['wishlist-products'] });

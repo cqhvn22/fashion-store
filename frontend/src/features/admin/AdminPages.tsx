@@ -1,6 +1,7 @@
+import { createUuid } from '../../services/storage';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw, Printer, Layers, Grid } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Badge, EmptyState, ErrorState, PageHeading } from '../../components/common';
@@ -433,7 +434,7 @@ export function AdminProductForm({ productId, onClose }: { productId?: string; o
   const [status, setStatus] = useState<Product['status']>(existing?.status ?? 'ACTIVE');
   const [variants, setVariants] = useState(
     existing?.variants ?? [
-      { id: crypto.randomUUID(), sku: '', color: 'Đen', size: 'M', price: 0, stockQuantity: 0, images: [] },
+      { id: createUuid(), sku: '', color: 'Đen', size: 'M', price: 0, stockQuantity: 0, images: [] },
     ],
   );
   const [error, setError] = useState('');
@@ -445,7 +446,7 @@ export function AdminProductForm({ productId, onClose }: { productId?: string; o
     setStatus(loaded.status); setVariants(loaded.variants.map((item) => ({
       ...item,
       images: item.images?.length ? item.images : item.imageUrl
-        ? [{ id: crypto.randomUUID(), url: item.imageUrl, alt: `${loaded.name} ${item.color}`, isPrimary: true }]
+        ? [{ id: createUuid(), url: item.imageUrl, alt: `${loaded.name} ${item.color}`, isPrimary: true }]
         : [],
     })));
   }, [loaded]);
@@ -459,7 +460,7 @@ export function AdminProductForm({ productId, onClose }: { productId?: string; o
     try {
       const urls = await Promise.all(Array.from(files).map(uploadImage));
       setImages((current) => [...current, ...urls.map((url, index) => ({
-        id: crypto.randomUUID(), url, alt: name.trim(), isPrimary: !current.length && index === 0,
+        id: createUuid(), url, alt: name.trim(), isPrimary: !current.length && index === 0,
       }))]);
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Không tải được ảnh.'); }
     finally { setUploading(false); }
@@ -480,7 +481,7 @@ export function AdminProductForm({ productId, onClose }: { productId?: string; o
         if (item.id !== id) return item;
         const old = item.images ?? [];
         return { ...item, images: [...old, ...urls.map((url, index) => ({
-          id: crypto.randomUUID(), url, alt: `${name} ${item.color}`,
+          id: createUuid(), url, alt: `${name} ${item.color}`,
           isPrimary: old.length === 0 && index === 0,
         }))] };
       }));
@@ -509,7 +510,7 @@ export function AdminProductForm({ productId, onClose }: { productId?: string; o
     }
     const now = new Date().toISOString();
     const product: Product = {
-      id: existing?.id ?? (useDbCatalog ? '' : crypto.randomUUID()),
+      id: existing?.id ?? (useDbCatalog ? '' : createUuid()),
       slug,
       name,
       description,
@@ -660,7 +661,7 @@ export function AdminProductForm({ productId, onClose }: { productId?: string; o
                 setVariants([
                   ...variants,
                   {
-                    id: crypto.randomUUID(),
+                    id: createUuid(),
                     sku: '',
                     color: 'Đen',
                     size: 'M',
@@ -781,7 +782,7 @@ export function AdminProductForm({ productId, onClose }: { productId?: string; o
                         if (!image || variant.images?.some((item) => item.url === image.url)) return;
                         if ((variant.images?.length ?? 0) >= 8) { setError('Mỗi biến thể có tối đa 8 ảnh.'); return; }
                         updateVariant(variant.id, { images: [...(variant.images ?? []), {
-                          ...image, id: crypto.randomUUID(), isPrimary: !variant.images?.length,
+                          ...image, id: createUuid(), isPrimary: !variant.images?.length,
                         }] });
                       }}>
                       <option value="">+ Chọn ảnh chung</option>
@@ -1234,7 +1235,7 @@ export function AdminOrderDetail({ orderIdOverride, onClose }: { orderIdOverride
         <div className="panel">
           <h2 className="font-bold mb-4">Sản phẩm</h2>
           {order.items.map((item) => {
-            const productUrl = `/products/${(item as any).productSlug || item.productId}`;
+            const productUrl = `/products/${item.productSlug || item.productId}`;
             return (
               <div key={item.id} className="flex gap-4 py-3 border-b">
                 <Link
@@ -1605,7 +1606,7 @@ export function AdminCategories() {
     }
     try {
       await categoryService.save({
-        id: editing?.id ?? (useDbCatalog ? '' : crypto.randomUUID()),
+        id: editing?.id ?? (useDbCatalog ? '' : createUuid()),
         name,
         slug,
         description,
@@ -1619,7 +1620,7 @@ export function AdminCategories() {
       setMessage(caught instanceof Error ? caught.message : 'Không thể lưu danh mục.');
     }
   };
-  const descendants = (id: string): Set<string> => {
+  const descendants = useCallback((id: string): Set<string> => {
     const found = new Set([id]);
     let changed = true;
     while (changed) {
@@ -1632,7 +1633,7 @@ export function AdminCategories() {
       }
     }
     return found;
-  };
+  }, [categories]);
   const depth = (item: Category): number => {
     let level = 0;
     let parent = item.parentId;
@@ -1660,7 +1661,7 @@ export function AdminCategories() {
       map.set(cat.id, count);
     }
     return map;
-  }, [categories, products]);
+  }, [categories, products, descendants]);
   return (
     <>
       <PageHeading

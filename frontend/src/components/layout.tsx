@@ -1,3 +1,11 @@
+import { Sun as ThemeSun } from 'lucide-react';
+import { AppearancePicker } from '../features/season/AppearancePicker';
+import { themeStyle } from '../features/season/appearance';
+import { SeasonFx } from '../features/season/SeasonFx';
+import { SeasonIntro } from '../features/season/SeasonIntro';
+import { SeasonGreeting, SeasonStatus } from '../features/season/SeasonComponents';
+import { useActiveSeason } from '../features/season/seasonHooks';
+import { useStoreTheme } from '../services/storeTheme';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -71,7 +79,7 @@ function saveStoredCategoryThumbnails(data: Record<string, CachedCategoryThumbna
   }
 }
 
-export function Header() {
+export function Header({ seasonal = false }: { seasonal?: boolean }) {
   const [open, setOpen] = useState(false);
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
@@ -202,7 +210,7 @@ export function Header() {
 
   const isMenuOpen = Boolean(hoveredCategory) || open;
   const isHome = location.pathname === '/';
-  const isTransparent = isHome && !scrolled && !isMenuOpen;
+  const isTransparent = isHome && !seasonal && !scrolled && !isMenuOpen;
 
   useEffect(() => {
     return () => {
@@ -272,13 +280,17 @@ export function Header() {
             : 'bg-[#f4f4f4] text-[#444] border-b border-[#eaeaea]'
         }`}
       >
-        <div className="container-shell flex items-center justify-between gap-2 sm:gap-4 py-1 text-[11px] sm:text-xs">
+        <div className="container-shell flex min-h-6 items-center justify-between gap-2 sm:gap-4 text-[11px] sm:text-xs">
+          <SeasonGreeting fallback={(
           <div className={`flex items-center gap-2 font-semibold tracking-wide min-w-0 flex-1 md:flex-none justify-center md:justify-start ${isTransparent ? 'text-white' : 'text-ink'}`}>
             <span className="inline-block w-1.5 h-1.5 sm:w-2 sm:h-2 bg-brand rounded-full animate-pulse shrink-0" />
             <span className="truncate sm:hidden">Freeship toàn quốc cho đơn từ 499.000đ</span>
             <span className="truncate hidden sm:inline">GIAO HÀNG MIỄN PHÍ TOÀN QUỐC CHO MỌI ĐƠN HÀNG TỪ 499.000 Đ</span>
           </div>
+          )} />
+          <AppearancePicker />
           <div className={`hidden md:flex items-center gap-5 font-semibold ${isTransparent ? 'text-white/80' : 'text-[#555]'}`}>
+            <SeasonStatus />
             <Link to="/policies/returns" className="hover:text-brand transition-colors">
               Đổi trả dễ dàng 7 ngày
             </Link>
@@ -760,9 +772,9 @@ export function Footer() {
   const [subscription, setSubscription] = useState<{ error: boolean; text: string }>();
   const [subscribing, setSubscribing] = useState(false);
   return (
-    <footer className="bg-[#f8f8f8] text-ink border-t border-[#e5e5e5] mt-20">
+    <footer className="store-footer bg-[#f8f8f8] text-ink border-t border-[#e5e5e5] mt-20">
       {/* Newsletter Strip */}
-      <div className="bg-ink text-white py-8 border-b border-white/10">
+      <div className="newsletter-strip bg-ink text-white py-8 border-b border-white/10">
         <div className="container-shell flex flex-col md:flex-row items-center justify-between gap-6">
           <div>
             <h3 className="text-lg md:text-xl font-black uppercase tracking-tight">
@@ -920,6 +932,8 @@ export function Footer() {
 }
 
 export function MainLayout() {
+  const { active, appearance, effects } = useActiveSeason();
+  useStoreTheme(true);
   const location = useLocation();
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -944,15 +958,20 @@ export function MainLayout() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const isCheckout = /^\/(checkout|payment)(\/|$)/.test(location.pathname);
   const isFullPageChat = location.pathname === '/ai-assistant';
 
   return (
-    <div className="shopfront min-h-screen flex flex-col bg-white">
+    <div className="shopfront min-h-screen flex flex-col bg-white" data-season={active.key ?? undefined} data-season-kind={active.season?.kind}
+      data-checkout={isCheckout || undefined} data-effects={effects && !isCheckout ? undefined : 'off'} data-font={appearance?.font}
+      style={active.key && appearance ? themeStyle(active.key, appearance) : undefined}>
       {/* Top red progress loading bar */}
       {loading && <div className="top-loading-bar" />}
 
       <div className={isFullPageChat ? 'hidden md:block' : ''}>
-        <Header />
+        <Header seasonal={Boolean(active.key)} />
+        {effects && !isCheckout && <SeasonFx />}
+        {effects && !isCheckout && appearance?.intro && <SeasonIntro />}
       </div>
 
       {/* Main content with page transition (skip transform animation on full-page chat so fixed positioning covers viewport cleanly) */}
@@ -961,7 +980,7 @@ export function MainLayout() {
         className={`flex-1 ${
           isFullPageChat
             ? 'md:pt-24'
-            : `page-transition ${location.pathname === '/' ? '' : 'pt-20 sm:pt-24'}`
+            : `page-transition ${location.pathname === '/' && !active.key ? '' : 'pt-20 sm:pt-24'}`
         }`}
       >
         <Outlet />
@@ -997,6 +1016,7 @@ const adminLinks = [
   { to: '/admin/loyalty', label: 'Thành viên & ưu đãi', icon: Star },
   { to: '/admin/categories', label: 'Danh mục', icon: Tags },
   { to: '/admin/home-categories', label: 'Danh mục trang chủ', icon: Layers },
+  { to: '/admin/seasons', label: 'Giao diện theo mùa', icon: ThemeSun },
   { to: '/admin/banners', label: 'Banner trang chủ', icon: Tags },
   { to: '/admin/inventory', label: 'Tồn kho', icon: Boxes },
   { to: '/admin/orders', label: 'Đơn hàng', icon: ClipboardList },

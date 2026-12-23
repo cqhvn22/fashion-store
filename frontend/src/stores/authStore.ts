@@ -1,3 +1,4 @@
+import { createUuid } from '../services/storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { demoUsers } from '../mocks/catalog';
@@ -103,7 +104,7 @@ export const useAuthStore = create<AuthState>()(
           )
             throw new Error('Email đã được sử dụng.');
           const user: User = {
-            id: crypto.randomUUID(),
+            id: createUuid(),
             fullName: input.fullName,
             email: input.email.toLowerCase(),
             phone: input.phone,
@@ -111,7 +112,7 @@ export const useAuthStore = create<AuthState>()(
             status: 'ACTIVE',
             createdAt: new Date().toISOString(),
           };
-          const salt = crypto.randomUUID();
+          const salt = createUuid();
           writeLocal('fashionhub_registered', [
             ...registered,
             { user, salt, digest: await mockDigest(input.password, salt) },
@@ -142,7 +143,7 @@ export const useAuthStore = create<AuthState>()(
             ? (await mockDigest(currentPassword, registered[index].salt)) === registered[index].digest
             : demoUsers.some((item) => item.id === user.id) && currentPassword === 'Demo@123';
           if (!current) throw new Error('Mật khẩu hiện tại không đúng.');
-          const salt = crypto.randomUUID();
+          const salt = createUuid();
           const next = { user, salt, digest: await mockDigest(newPassword, salt) };
           if (index >= 0) registered[index] = next;
           else registered.push(next);

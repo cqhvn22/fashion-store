@@ -1,3 +1,4 @@
+import { createUuid } from './storage';
 import type { Category, Product, ProductPromotion, PromotionTargetType } from '../types/models';
 import { categories as seedCategories, seedProducts } from '../mocks/catalog';
 import { httpClient, useDbCatalog } from './httpClient';
@@ -345,7 +346,7 @@ export function saveMockPromotion(input: PromotionInput, id?: string): ProductPr
   }
 
   const promoId =
-    id ?? (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `promo-${Date.now()}`);
+    id ?? (createUuid());
   const products = getStoredMockProducts();
   const singleProductId =
     input.productId || (targetType === 'PRODUCT' && productIds.length === 1 ? productIds[0] : undefined);

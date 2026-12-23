@@ -1,0 +1,293 @@
+/* HTH Shop 371dfcc, palette and effects scoped to the storefront. See images/covers/CREDITS.md. */
+.shopfront[data-season="tet"] { --ss-main: #c8121b; --ss-dark: #8a0a10; --ss-accent: #ffd34d; --ss-garland: radial-gradient(circle at 50% 9px,#ff3b3b 0 4px,transparent 5px) 0 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#ffd34d 0 4px,transparent 5px) 24px 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#ff8fb1 0 4px,transparent 5px) 48px 0/72px 14px repeat-x; }
+.shopfront[data-season="noel"] { --ss-main: #b91c1c; --ss-dark: #14532d; --ss-accent: #fde68a; --ss-garland: radial-gradient(circle at 50% 9px,#ef4444 0 4px,transparent 5px) 0 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#22c55e 0 4px,transparent 5px) 24px 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#fde68a 0 4px,transparent 5px) 48px 0/72px 14px repeat-x; }
+.shopfront[data-season="halloween"] { --ss-main: #ea580c; --ss-dark: #1e1b4b; --ss-accent: #fdba74; --ss-garland: radial-gradient(circle at 50% 9px,#f97316 0 4px,transparent 5px) 0 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#a78bfa 0 4px,transparent 5px) 24px 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#fde047 0 4px,transparent 5px) 48px 0/72px 14px repeat-x; }
+.shopfront[data-season="trung-thu"] { --ss-main: #f59e0b; --ss-dark: #1e3a8a; --ss-accent: #fde68a; --ss-garland: radial-gradient(circle at 50% 9px,#fb923c 0 4px,transparent 5px) 0 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#fde68a 0 4px,transparent 5px) 24px 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#f87171 0 4px,transparent 5px) 48px 0/72px 14px repeat-x; }
+.shopfront[data-season="bien"] { --ss-main: #0284c7; --ss-dark: #075985; --ss-accent: #fde68a; --ss-garland: radial-gradient(circle at 50% 9px,#38bdf8 0 4px,transparent 5px) 0 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#fde68a 0 4px,transparent 5px) 24px 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#34d399 0 4px,transparent 5px) 48px 0/72px 14px repeat-x; }
+.shopfront[data-season="xuan"] { --ss-main: #d6336c; --ss-dark: #9d174d; --ss-accent: #fbcfe8; --ss-garland: radial-gradient(circle at 50% 9px,#f9a8d4 0 4px,transparent 5px) 0 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#bbf7d0 0 4px,transparent 5px) 24px 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#fde68a 0 4px,transparent 5px) 48px 0/72px 14px repeat-x; }
+.shopfront[data-season="ha"] { --ss-main: #e8590c; --ss-dark: #9a3412; --ss-accent: #fde68a; --ss-garland: radial-gradient(circle at 50% 9px,#fb923c 0 4px,transparent 5px) 0 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#fde047 0 4px,transparent 5px) 24px 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#38bdf8 0 4px,transparent 5px) 48px 0/72px 14px repeat-x; }
+.shopfront[data-season="thu"] { --ss-main: #b45309; --ss-dark: #78350f; --ss-accent: #fcd34d; --ss-garland: radial-gradient(circle at 50% 9px,#f59e0b 0 4px,transparent 5px) 0 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#b45309 0 4px,transparent 5px) 24px 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#fcd34d 0 4px,transparent 5px) 48px 0/72px 14px repeat-x; }
+.shopfront[data-season="dong"] { --ss-main: #1d4ed8; --ss-dark: #1e3a8a; --ss-accent: #bfdbfe; --ss-garland: radial-gradient(circle at 50% 9px,#93c5fd 0 4px,transparent 5px) 0 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#e0f2fe 0 4px,transparent 5px) 24px 0/72px 14px repeat-x,radial-gradient(circle at 50% 9px,#c4b5fd 0 4px,transparent 5px) 48px 0/72px 14px repeat-x; }
+
+.shopfront[data-season="tet"] { --ss-page: #fff4e3; --ss-cta: #fbbf24; --ss-shade-dark: radial-gradient(ellipse at center, rgba(120,10,10,.3), rgba(90,5,5,.72)); }
+.shopfront[data-season="noel"] { --ss-page: #fff5f3; --ss-shade-dark: radial-gradient(ellipse at center, rgba(8,40,30,.3), rgba(60,5,10,.72)); }
+.shopfront[data-season="halloween"] { --ss-page: #f1ecf9; --ss-cta: #fb923c; --ss-shade-dark: radial-gradient(ellipse at 50% 60%, rgba(76,29,149,.35), rgba(12,4,28,.82)); }
+.shopfront[data-season="trung-thu"] { --ss-page: #fff8e6; --ss-shade-dark: radial-gradient(ellipse at center, rgba(30,58,138,.3), rgba(8,14,50,.78)); }
+.shopfront[data-season="dong"] { --ss-page: #eef5fc; --ss-cta: #38bdf8; --ss-shade-light: radial-gradient(ellipse at center, rgba(214,236,255,.6), rgba(150,195,240,.5)); }
+.shopfront[data-season="ha"] { --ss-page: #fffbea; --ss-cta: #f59e0b; --ss-shade-light: radial-gradient(ellipse at 80% 10%, rgba(255,226,120,.45), rgba(255,247,214,.5)); }
+.shopfront[data-season="bien"] { --ss-page: #effaff; --ss-cta: #fbbf24; --ss-shade-light: linear-gradient(180deg, rgba(255,236,160,.35), rgba(160,225,250,.55)); }
+.shopfront[data-season="xuan"] { --ss-page: #fff4f8; --ss-shade-light: radial-gradient(ellipse at center, rgba(255,235,243,.6), rgba(255,255,255,.3)); }
+.shopfront[data-season="thu"] { --ss-page: #fdf4e7; --ss-shade-light: radial-gradient(ellipse at center, rgba(255,240,215,.6), rgba(255,255,255,.25)); }
+
+.season-bar { display: flex; flex: 1; align-items: center; justify-content: center; gap: 12px; position: relative; min-width: 0; color: #fff; font-weight: 600; letter-spacing: .01em; }
+.season-bar .sb-ic { color: var(--ss-accent, #fde68a); flex: none; }
+.season-bar .sb-go { flex: none; padding: 2px 12px; border-radius: 99px; background: var(--ss-accent, #fde68a); color: #3b0a0a; font-size: 11px; font-weight: 800; text-decoration: none; text-transform: uppercase; }
+.season-bar .sb-go:hover { background: #fff; }
+.season-bar .sb-x { flex: none; width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent; color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
+.season-bar .sb-x:hover { background: rgba(255,255,255,.2); }
+.site-topbar:has(.season-bar) { background: radial-gradient(circle at 12% 50%, rgba(255,255,255,.14) 0 2px, transparent 3px) 0 0 / 34px 34px, linear-gradient(90deg, var(--ss-dark), var(--ss-main) 50%, var(--ss-dark)) !important; border-color: transparent !important; }
+.site-topbar:has(.season-bar) a:not(.sb-go) { color: #fff !important; }
+
+.shopfront[data-season-kind="holiday"] .site-header::after { content: ""; position: absolute; left: 0; right: 0; bottom: -9px; height: 14px; pointer-events: none; z-index: 2; background: var(--ss-garland); animation: ssTwinkle 1.6s ease-in-out infinite alternate; }
+@keyframes ssTwinkle { from { filter: brightness(.8); } to { filter: brightness(1.25) drop-shadow(0 0 3px rgba(255,215,122,.7)); } }
+
+.season-fx { position: fixed; inset: 0; z-index: 39; pointer-events: none; width: 100%; height: 100%; }
+
+@media (prefers-reduced-motion: reduce) { .season-fx { display: none; } .shopfront[data-season-kind="holiday"] .site-header::after { animation: none; } }
+@media print { .season-fx { display: none !important; } }
+
+.season-status{display:flex;align-items:center;gap:8px}
+.ss-chip{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:99px;font-size:11px;font-weight:700;white-space:nowrap;background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.28);text-decoration:none}
+.ss-chip b{background:var(--ss-accent,#fde68a);color:#3b0a0a;border-radius:99px;padding:0 8px;font-weight:800}
+a.ss-chip:hover{background:rgba(255,255,255,.28)}
+.shopfront[data-season] .site-header{background:linear-gradient(180deg,color-mix(in srgb,var(--ss-dark) 86%,#000),color-mix(in srgb,var(--ss-dark) 58%,#000)) !important;color:#fff !important;border-color:transparent !important;border-bottom:2px solid var(--ss-accent,#fde68a) !important;box-shadow:0 8px 28px rgba(0,0,0,.35) !important}
+.shopfront[data-season] .site-header .header-icon-button{color:#fff !important}
+.shopfront[data-season] .site-header .header-icon-button:hover{background:rgba(255,255,255,.18) !important;color:var(--ss-accent,#fde68a) !important}
+.shopfront[data-season] .site-header .cart-count{--tw-ring-color:var(--ss-dark);background:var(--ss-accent,#fde68a);color:#3b0a0a}
+.shopfront[data-season] .site-header .brand-badge{box-shadow:0 0 0 2px var(--ss-accent,#fde68a),0 0 18px color-mix(in srgb,var(--ss-accent,#fde68a) 55%,transparent)}
+
+.shopfront[data-season] .site-header a[href="/ai-assistant"]{background:linear-gradient(135deg,var(--ss-accent,#fde68a),color-mix(in srgb,var(--ss-accent,#fde68a) 65%,var(--ss-main))) !important;color:#2a0a0a !important;border:0 !important;font-weight:800;box-shadow:0 4px 14px color-mix(in srgb,var(--ss-accent,#fde68a) 40%,transparent)}
+.shopfront[data-season] .site-header a[href="/ai-assistant"] svg{color:#2a0a0a !important}
+@media (min-width:1024px){
+ .shopfront[data-season] .site-header .header-nav-link{color:#fff !important;background:transparent !important;letter-spacing:.06em;transition:color .2s,transform .2s}
+ .shopfront[data-season] .site-header .header-nav-link:hover,.shopfront[data-season] .site-header .header-nav-link.active,.shopfront[data-season] .site-header .header-nav-link.nav-hovered{color:var(--ss-accent,#fde68a) !important;transform:translateY(-1px)}
+ .shopfront[data-season] .site-header .nav-link-underline{height:3px;bottom:-6px;border-radius:3px;background:var(--ss-accent,#fde68a) !important;box-shadow:0 0 10px var(--ss-accent,#fde68a)}
+}
+
+.shopfront[data-season] .site-topbar a:not(.sb-go):not(.ss-chip){color:#fff !important}
+
+@media (min-width:1024px) and (max-width:1359px){.shopfront[data-season] .site-header .header-nav-link{padding-left:7px;padding-right:7px;font-size:11.5px;letter-spacing:0}.shopfront[data-season] .site-header .search-box{min-width:0}}
+
+.shopfront[data-season] .site-header .header-icon-button { border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .08); }
+
+.shopfront[data-season="halloween"] .site-topbar:has(.season-bar) { background-image: linear-gradient(90deg, #1e1b4b, #4c1d95 50%, #1e1b4b) !important; }
+
+.shopfront[data-season="halloween"] .season-cover::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 45%; z-index: 0; pointer-events: none; background: linear-gradient(0deg, rgba(139,92,246,.45), transparent); animation: fogDrift 9s ease-in-out infinite alternate; }
+.shopfront[data-season="halloween"] .season-cover { box-shadow: inset 0 0 140px rgba(10,2,25,.9); }
+.shopfront[data-season="halloween"] .season-kicker { background: linear-gradient(90deg, #6d28d9, #ea580c); }
+.shopfront[data-season="noel"] .season-cover { box-shadow: inset 0 0 90px rgba(20,83,45,.55); }
+.shopfront[data-season="tet"] .season-cover { box-shadow: inset 0 0 120px rgba(220,38,38,.5); }
+.shopfront[data-season="trung-thu"] .season-cover { box-shadow: inset 0 0 120px rgba(251,191,36,.35); }
+.shopfront[data-season="ha"] .season-cover::after, .shopfront[data-season="bien"] .season-cover::after { content: ""; position: absolute; left: 0; bottom: -2px; width: 200%; height: 60px; z-index: 1; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 60' preserveAspectRatio='none'%3E%3Cpath d='M0 30 Q150 0 300 30 T600 30 T900 30 T1200 30 V60 H0Z' fill='%23fff' fill-opacity='.85'/%3E%3C/svg%3E") repeat-x; background-size: 50% 60px; animation: waveSlide 9s linear infinite; }
+.shopfront[data-season="bien"] .season-cover::after { filter: drop-shadow(0 -6px 0 rgba(56,189,248,.45)); }
+@keyframes fogDrift { from { transform: translateX(-3%); opacity: .8; } to { transform: translateX(3%); opacity: 1; } }
+@keyframes waveSlide { to { transform: translateX(-50%); } }
+
+@media (prefers-reduced-motion: reduce) { .season-cover::after { animation: none !important; } }
+
+.shopfront[data-season] {
+  --season-ink: var(--ss-dark);
+  background: var(--ss-page);
+}
+.shopfront[data-season] .site-topbar .container-shell { height: 24px; }
+.shopfront[data-season] .site-topbar .container-shell > div { color: white; }
+.shopfront[data-season] .site-header .shop-nav { color: #1b1b1b; }
+.shopfront[data-season] .site-header .search-box { color: #1b1b1b; }
+.shopfront[data-season] .site-header .search-box input { color: #1b1b1b; }
+.shopfront[data-season] .season-kicker {
+  width: fit-content;
+  padding: 7px 14px;
+  border-radius: 99px;
+  background-color: var(--ss-main);
+  color: white;
+  letter-spacing: .08em;
+  box-shadow: 0 4px 14px #0003;
+}
+.shopfront[data-season] .season-kicker::before { display: none; }
+.shopfront[data-season] .season-explore { background: var(--ss-cta, #fea116); color: #1f1300; border-radius: 8px; }
+.shopfront[data-season] .season-explore:hover { filter: brightness(1.08); }
+.shopfront[data-season] .season-copy { position: relative; z-index: 2; }
+.shopfront[data-season] .season-cover::before { box-shadow: inherit; }
+.shopfront[data-season] .banner-pagination button[aria-current="true"] { background: var(--ss-accent); }
+.shopfront[data-season] .banner-pagination { bottom: 42px; }
+.shopfront[data-season] .site-header .ss-chip { white-space: nowrap; }
+@media (max-width: 1150px) { .shopfront[data-season] .ss-weather { display: none; } }
+@media (max-width: 940px) { .season-status { display: none; } }
+/* A backdrop filter on the fixed header would constrain the mobile drawer to header height. */
+@media (min-width: 1024px) {
+  .shopfront[data-season] .site-header { backdrop-filter: blur(8px); }
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .shopfront[data-season] .site-header .shop-nav { top: 95px; }
+}
+@media (max-width: 639px) {
+  .season-bar { gap: 6px; }
+  .season-bar .sb-go { font-size: 10px; padding-inline: 8px; }
+  .shopfront[data-season] .site-header .shop-nav { top: 87px; }
+  .shopfront[data-season] .season-kicker { padding: 5px 10px; }
+  .shopfront[data-season] .banner-pagination { bottom: 34px; }
+}
+
+/* The seasonal cover and the merchant's banners share a single carousel. */
+[data-season-carousel], [data-season-carousel] [role="group"] > .container-shell {
+  min-height: clamp(460px, 41.67vw, 720px);
+}
+[data-season-carousel] [role="group"] > .container-shell {
+  padding-block: 64px 80px;
+}
+[data-season-carousel] [role="group"] { height: auto; }
+[data-season-carousel] > button { display: none; }
+[data-season-carousel] .banner-pagination {
+  background: transparent;
+  border: 0;
+  padding-inline: 0;
+  backdrop-filter: none;
+}
+[data-season-carousel] .banner-pagination button {
+  width: clamp(22px, 3.5vw, 48px);
+  height: 3px;
+  border-radius: 0;
+  background: #ffffff66;
+}
+[data-season-carousel] .banner-pagination button[aria-current="true"] { background: white; }
+.season-cover {
+  position: relative;
+  display: grid;
+  height: 100%;
+  min-height: inherit;
+  grid-template-columns: minmax(0, 1fr);
+  isolation: isolate;
+  overflow: hidden;
+  color: white;
+  background: var(--season-ink, #222);
+}
+[data-season-carousel] .season-cover { min-height: clamp(460px, 41.67vw, 720px); }
+.season-collection { min-height: clamp(350px, 30vw, 560px); }
+.season-photo, .season-cover::before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.season-photo { object-fit: cover; object-position: 64% top; z-index: -3; }
+.season-cover::before {
+  content: "";
+  z-index: -2;
+  background: linear-gradient(90deg, rgb(0 0 0 / 63%), rgb(0 0 0 / 35%) 43%, transparent 68%),
+    linear-gradient(0deg, rgb(0 0 0 / 25%), transparent 18%);
+}
+.season-copy {
+  width: 100%;
+  align-self: center;
+  padding-block: 56px 74px;
+  overflow-wrap: anywhere;
+}
+.season-kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-transform: uppercase;
+  letter-spacing: .16em;
+  font-weight: 700;
+  font-size: 12px;
+}
+.season-kicker::before { content: ""; width: 36px; height: 2px; background: currentColor; }
+.season-copy h1 {
+  max-width: 49%;
+  margin: 20px 0 16px;
+  font-size: clamp(32px, 4vw, 64px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -.035em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.season-copy p {
+  max-width: min(45%, 480px);
+  font-size: clamp(15px, 1.2vw, 19px);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+.season-explore {
+  display: inline-flex;
+  align-items: center;
+  gap: 20px;
+  margin-top: 28px;
+  padding: 16px 24px;
+  background: white;
+  color: #1c1c1c;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+  transition: background .2s, color .2s;
+}
+.season-explore:hover { background: var(--season-ink, #222); color: white; }
+@media (max-width: 767px) {
+  .season-photo { object-position: 80% top; }
+  .season-cover::before { background: linear-gradient(0deg, #000d, #0008 42%, transparent 76%); }
+  .season-copy { align-self: end; padding-block: 225px 76px; }
+  .season-collection .season-copy { padding-bottom: 32px; }
+  .season-copy h1 { max-width: 97%; font-size: clamp(26px, 7.3vw, 36px); margin: 12px 0; }
+  .season-copy p { max-width: 94%; font-size: 14px; line-height: 1.45; }
+  .season-kicker { font-size: 10px; letter-spacing: .1em; }
+  .season-explore { padding: 13px 18px; margin-top: 18px; font-size: 12px; }
+  [data-season-carousel] [role="group"] > .container-shell { align-items: end; }
+}
+
+/* Give the details room even on a two-column phone grid. */
+.shopfront[data-season] .product-card {
+  min-width: 0;
+  border: 1px solid #e8e8e8;
+  container-type: inline-size;
+}
+.shopfront[data-season] .product-card-info { padding: 10px clamp(10px, 6cqi, 18px) 16px; }
+.shopfront[data-season] .product-card-stats { flex-wrap: wrap; }
+@container (max-width: 195px) {
+  .shopfront[data-season] .product-card-stats { gap: 5px; font-size: 10px; }
+  .shopfront[data-season] .product-card-stats svg { width: 10px; height: 10px; }
+}
+
+/* ===== Màn mở đầu theo mùa ===== */
+.season-intro { --si-tone: 12, 16, 34; --si-shade: .5; position: fixed; inset: 0; z-index: 90; overflow: hidden; cursor: pointer; }
+.season-intro[data-theme-key="noel"] { --si-tone: 9, 18, 40; --si-shade: .56; }
+.season-intro[data-theme-key="tet"] { --si-tone: 64, 3, 10; --si-shade: .74; }
+.season-intro[data-theme-key="trung-thu"] { --si-tone: 9, 12, 44; --si-shade: .74; }
+.season-intro[data-theme-key="halloween"] { --si-tone: 16, 5, 34; --si-shade: .46; }
+.season-intro[data-theme-key="xuan"] { --si-tone: 92, 28, 54; --si-shade: .4; }
+.season-intro[data-theme-key="ha"] { --si-tone: 110, 52, 0; --si-shade: .36; }
+.season-intro[data-theme-key="bien"] { --si-tone: 0, 48, 84; --si-shade: .38; }
+.season-intro[data-theme-key="thu"] { --si-tone: 66, 28, 4; --si-shade: .5; }
+.season-intro[data-theme-key="dong"] { --si-tone: 14, 40, 78; --si-shade: .46; }
+.si-panel { position: absolute; top: 0; bottom: 0; width: calc(50% + 1px); overflow: hidden; background: rgb(var(--si-tone)); }
+.si-panel-a { left: 0; }
+.si-panel-b { right: 0; }
+.si-panel span { position: absolute; top: 0; bottom: 0; width: 100vw; background-size: cover; background-position: 71% top; opacity: 0; transform: scale(1.06); will-change: transform, opacity; }
+.si-panel-a span { left: 0; }
+.si-panel-b span { right: 0; }
+.si-panel span::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(var(--si-tone), calc(var(--si-shade) + .1)) 0%, rgba(var(--si-tone), var(--si-shade)) 45%, rgba(var(--si-tone), .94) 115%); }
+.si-playing .si-panel span, .si-leaving .si-panel span { animation: siPhoto var(--intro-ms) cubic-bezier(.2, .6, .3, 1) forwards; }
+@keyframes siPhoto { 0% { opacity: 0; transform: scale(1.06); } 14% { opacity: 1; } 100% { opacity: 1; transform: scale(1); } }
+.season-intro canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.season-intro-caption { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 0 20px 4vh; color: #fff; text-align: center; opacity: 0; }
+.si-playing .season-intro-caption, .si-leaving .season-intro-caption { opacity: 1; }
+
+.si-title { margin: 0; font-size: clamp(2rem, 5vw, 5rem); font-weight: 700; line-height: 1.16; text-shadow: 0 6px 34px rgba(0, 0, 0, .55); text-wrap: balance; }
+.si-word { display: inline-block; overflow: hidden; padding: .2em .12em .26em; margin: -.2em -.12em -.26em; vertical-align: top; }
+.si-word > span { display: inline-block; transform: translateY(115%) rotate(5deg); transform-origin: 0 100%; animation: siWord .95s calc(.4s + var(--i) * .13s) cubic-bezier(.16, 1, .3, 1) forwards; }
+@keyframes siWord { to { transform: none; } }
+.si-line { width: min(230px, 46vw); height: 3px; border-radius: 3px; background: var(--ss-accent, #fde68a); transform: scaleX(0); animation: siLine .8s 1s cubic-bezier(.2, .8, .2, 1) forwards; }
+@keyframes siLine { to { transform: scaleX(1); } }
+.si-sub { margin: 0; font-size: clamp(1rem, 2vw, 1.35rem); text-shadow: 0 2px 14px rgba(0, 0, 0, .7); animation: siRise .8s 1.15s cubic-bezier(.2, .9, .25, 1) both; }
+@keyframes siRise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
+.season-intro-skip { position: absolute; right: 20px; bottom: 20px; padding: 10px 20px; border: 1px solid rgba(255, 255, 255, .6); border-radius: 0; background: rgba(0, 0, 0, .4); color: #fff; font-size: 13px; font-weight: 700; }
+.season-intro-skip:hover { background: rgba(0, 0, 0, .72); }
+.season-intro-skip:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+/* Màn mở ra */
+.si-leaving { pointer-events: none; }
+.si-leaving .season-intro-caption, .si-leaving .season-intro-skip { animation: siAway .38s ease-in forwards; }
+@keyframes siAway { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-34px); } }
+.si-leaving canvas { animation: siFade .32s ease-out forwards; }
+@keyframes siFade { to { opacity: 0; } }
+.si-leaving[data-exit="doors"] .si-panel-a { animation: siDoorA var(--exit-ms) .06s cubic-bezier(.7, 0, .2, 1) forwards; }
+.si-leaving[data-exit="doors"] .si-panel-b { animation: siDoorB var(--exit-ms) .06s cubic-bezier(.7, 0, .2, 1) forwards; }
+@keyframes siDoorA { to { transform: translateX(-101%); } }
+@keyframes siDoorB { to { transform: translateX(101%); } }
+.si-leaving[data-exit="up"] { animation: siUp var(--exit-ms) cubic-bezier(.7, 0, .2, 1) forwards; }
+@keyframes siUp { to { transform: translateY(-101%); } }
+.si-leaving[data-exit="side"] { animation: siSide var(--exit-ms) cubic-bezier(.7, 0, .2, 1) forwards; }
+@keyframes siSide { to { transform: translateX(101%); } }
+.si-leaving[data-exit="iris"] { animation: siIris var(--exit-ms) cubic-bezier(.6, 0, .3, 1) forwards; }
+@keyframes siIris { from { clip-path: circle(75% at 50% 50%); } to { clip-path: circle(0 at 50% 50%); } }
+@media (prefers-reduced-motion: reduce) { .season-intro { display: none; } }

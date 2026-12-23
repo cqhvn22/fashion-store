@@ -324,11 +324,11 @@ function AddressForm({
             setError(reason instanceof Error ? reason.message : 'Không lưu được địa chỉ.'),
           );
         }}
-        className="bg-white p-6 md:p-8 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto"
+        className="bg-white p-6 md:p-8 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90dvh] overscroll-contain overflow-y-auto"
       >
         <h3 className="text-xl font-bold mb-5">{initial ? 'Sửa địa chỉ' : 'Thêm địa chỉ'}</h3>
         {error && <p className="field-error mb-3">{error}</p>}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {(
             [
               ['recipientName', 'Người nhận'],
@@ -622,14 +622,7 @@ export function OrderDetailPage() {
                   <img
                     src={getCardImageUrl(item.imageUrl)}
                     alt={item.productName}
-                    onError={(e) => {
-                      const target = e.currentTarget;
-                      if (item.imageUrl && target.src !== item.imageUrl) {
-                        target.src = item.imageUrl;
-                      } else {
-                        showProductPlaceholder(e);
-                      }
-                    }}
+                    onError={(e) => showOriginalOrPlaceholder(e, item.imageUrl)}
                     className="w-16 h-20 object-cover rounded"
                   />
                 </Link>

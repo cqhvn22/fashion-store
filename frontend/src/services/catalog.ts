@@ -185,20 +185,17 @@ export const productService = {
       items = items.filter((item) => ids.has(item.categoryId));
     }
     if (query.q?.trim()) items = rankSearchProducts(items, getMockCategories(), query.q);
-    if (query.minPrice) items = items.filter((item) => item.minPrice >= query.minPrice!);
-    if (query.maxPrice) items = items.filter((item) => item.minPrice <= query.maxPrice!);
-    if (query.size)
-      items = items.filter((item) =>
-        item.variants.some((variant) => variant.size === query.size && variant.stockQuantity > 0),
-      );
-    if (query.color)
-      items = items.filter((item) =>
-        item.variants.some((variant) => variant.color === query.color && variant.stockQuantity > 0),
-      );
+    if (query.sale || query.size || query.color || query.minPrice || query.maxPrice) {
+      items = items.filter(item => item.variants.some(v =>
+        v.isActive !== false && v.stockQuantity > 0 &&
+        (!query.sale || (v.compareAtPrice ?? 0) > v.price) &&
+        (!query.size || v.size === query.size) && (!query.color || v.color === query.color) &&
+        (!query.minPrice || v.price >= query.minPrice) && (!query.maxPrice || v.price <= query.maxPrice)));
+    }
     if (query.sort === 'price_asc') items.sort((a, b) => a.minPrice - b.minPrice);
     if (query.sort === 'price_desc') items.sort((a, b) => b.minPrice - a.minPrice);
     if (query.sort === 'newest') items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    if (query.sort === 'bestselling') items.sort((a, b) => b.soldCount - a.soldCount);
+    if (query.sort === 'bestselling' || query.sort === 'weekly') items.sort((a, b) => b.soldCount - a.soldCount);
     if (query.sort === 'name_asc') items.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
     const page = Math.max(1, query.page ?? 1),
       size = query.limit ?? 12;
@@ -230,13 +227,13 @@ export const productService = {
       }
     }
   },
-  async byId(id: string): Promise<Product> {
+  async byId(id: string, signal?: AbortSignal): Promise<Product> {
     if (!useDbCatalog) {
       const product = getMockProducts().find((item) => item.id === id);
       if (!product) throw new Error('Không tìm thấy sản phẩm.');
       return product;
     }
-    const { data } = await httpClient.get<{ data: Product }>(`${endpoints.products}/${id}`);
+    const { data } = await httpClient.get<{ data: Product }>(`${endpoints.products}/${id}`, { signal });
     return data.data;
   },
   async save(product: Product): Promise<Product> {
