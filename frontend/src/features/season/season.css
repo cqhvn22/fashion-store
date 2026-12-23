@@ -188,8 +188,10 @@ a.ss-chip:hover{background:rgba(255,255,255,.28)}
   margin: 20px 0 16px;
   font-size: clamp(32px, 4vw, 64px);
   font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: -.035em;
+  /* Leave room for Vietnamese uppercase accents on adjacent lines. */
+  line-height: 1.32;
+  letter-spacing: normal;
+  word-spacing: .035em;
   text-transform: uppercase;
   text-wrap: balance;
 }
