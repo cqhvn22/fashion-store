@@ -506,7 +506,7 @@ public class CatalogResource {
                 "SELECT v.id,v.sku,v.color,v.color_code,v.size,"
                 + (admin ? "v.price" : "cp.effective_price") + " AS price,v.price AS base_price,"
                 + "CASE WHEN cp.effective_price<v.price THEN v.price ELSE NULL END AS compare_at_price,"
-                + "v.stock_quantity-v.reserved_quantity AS stock_quantity,v.image_url,v.is_active "
+                + "v.stock_quantity-v.reserved_quantity AS stock_quantity,(v.stock_quantity-v.reserved_quantity BETWEEN 1 AND 5) AS low_stock,v.image_url,v.is_active "
                 + "FROM product_variants v JOIN current_variant_prices cp ON cp.variant_id=v.id "
                 + "WHERE v.product_id=?" + (admin ? "" : " AND v.is_active=true") + " ORDER BY v.sku", id);
         List<Map<String, Object>> variantImages = Sql.list(database,
