@@ -87,7 +87,7 @@ export function QrLogin({ returnTo }: { returnTo: string }) {
         if (result.status === 'approved') {
           window.clearTimeout(renewal);
           acceptSession(result.session);
-          navigate(returnTo, { replace: true });
+          navigate(result.session.user.role === 'ADMIN' ? '/admin' : returnTo, { replace: true });
         } else if (result.status === 'pending') {
           timer = window.setTimeout(() => void poll(claimToken), 2000);
         } else {

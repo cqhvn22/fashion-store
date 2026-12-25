@@ -59,6 +59,20 @@ export const categoryService = {
     const { data } = await httpClient.get<{ data: Category[] }>('/admin/categories');
     return data.data;
   },
+  async saveMenu(categoryIds: string[] | null) {
+    if (useDbCatalog) {
+      await httpClient.put('/admin/categories/menu', {
+        automatic: categoryIds === null, categoryIds: categoryIds ?? [],
+      });
+      broadcastSync('fashionhub_categories');
+      return;
+    }
+    // Initialize the shared mock dataset version before storing the menu.
+    if (localStorage.getItem(DATASET_VERSION_KEY) !== CURRENT_DATASET_VERSION) getMockProducts();
+    writeLocal('fashionhub_categories', getMockCategories().map(item => ({
+      ...item, menuPosition: categoryIds === null ? null : categoryIds.indexOf(item.id) + 1,
+    })));
+  },
   async save(category: Category) {
     if (useDbCatalog) {
       const payload = {
@@ -75,8 +89,8 @@ export const categoryService = {
     writeLocal(
       'fashionhub_categories',
       items.some((item) => item.id === category.id)
-        ? items.map((item) => (item.id === category.id ? category : item))
-        : [...items, category],
+        ? items.map((item) => (item.id === category.id ? { ...item, ...category } : item))
+        : [...items, { ...category, menuPosition: items.some(item => item.menuPosition != null) ? 0 : null }],
     );
   },
   async remove(id: string) {

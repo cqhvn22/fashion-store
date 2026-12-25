@@ -72,7 +72,7 @@ public class ReviewResource {
     }
 
     @GET @Path("/my")
-    @RolesAllowed({"USER", "ADMIN"})
+    @RolesAllowed("USER")
     public Map<String, Object> mine(@QueryParam("orderId") UUID orderId) {
         Api.require(orderId != null, 400, "ORDER_REQUIRED", "Thiếu mã đơn hàng");
         return Api.ok(Sql.list(database,
@@ -81,7 +81,7 @@ public class ReviewResource {
     }
 
     @GET @Path("/eligibility/{orderItemId}")
-    @RolesAllowed({"USER", "ADMIN"})
+    @RolesAllowed("USER")
     public Map<String, Object> eligibility(@PathParam("orderItemId") UUID orderItemId) {
         OrderReviewClient.Eligibility eligibility = orders.check(orderItemId, userId());
         Map<String, Object> existing = Sql.one(database,
@@ -96,7 +96,7 @@ public class ReviewResource {
     }
 
     @POST
-    @RolesAllowed({"USER", "ADMIN"})
+    @RolesAllowed("USER")
     public Map<String, Object> create(ReviewInput input) {
         validate(input, true);
         OrderReviewClient.Eligibility purchase = orders.check(input.orderItemId(), userId());
@@ -124,7 +124,7 @@ public class ReviewResource {
     }
 
     @PUT @Path("/{id}")
-    @RolesAllowed({"USER", "ADMIN"})
+    @RolesAllowed("USER")
     public Map<String, Object> edit(@PathParam("id") UUID id, ReviewInput input) {
         validate(input, false);
         try (Connection connection = database.getConnection()) {
@@ -153,17 +153,34 @@ public class ReviewResource {
         return Api.ok(present(find(id), true));
     }
 
+    @GET @Path("/admin/products")
+    @RolesAllowed("ADMIN")
+    public Map<String, Object> reviewedProducts(@DefaultValue("1") @QueryParam("page") int page) {
+        Api.require(page >= 1, 400, "INVALID_PAGE", "Trang không hợp lệ");
+        int size = 15;
+        long total = ((Number) Sql.one(database,
+                "SELECT count(DISTINCT product_id) AS total FROM product_reviews").get("total")).longValue();
+        var rows = Sql.list(database, """
+                SELECT p.id AS product_id,p.name AS product_name,p.slug,count(*) AS review_count
+                FROM product_reviews r JOIN products p ON p.id=r.product_id
+                GROUP BY p.id ORDER BY max(r.created_at) DESC,p.id LIMIT ? OFFSET ?
+                """,size,(page-1L)*size);
+        return Api.page(rows,page,size,total);
+    }
+
     @GET @Path("/admin")
     @RolesAllowed("ADMIN")
-    public Map<String, Object> adminReviews(@DefaultValue("1") @QueryParam("page") int page) {
-        Api.require(page >= 1, 400, "INVALID_PAGE", "Trang không hợp lệ");
-        List<Map<String, Object>> rows = Sql.list(database,
+    public Map<String, Object> adminReviews(@QueryParam("productId") UUID productId,
+            @DefaultValue("1") @QueryParam("page") int page) {
+        Api.require(page >= 1 && productId != null, 400, "INVALID_FILTER", "Chọn sản phẩm và trang hợp lệ");
+        int size = 10;
+        var rows = Sql.list(database,
                 "SELECT r.*,p.name AS product_name FROM product_reviews r "
-                + "JOIN products p ON p.id=r.product_id ORDER BY r.created_at DESC LIMIT 50 OFFSET ?",
-                (page - 1) * 50);
+                + "JOIN products p ON p.id=r.product_id WHERE r.product_id=? "
+                + "ORDER BY r.created_at DESC,r.id LIMIT ? OFFSET ?", productId,size,(page-1L)*size);
         long total = ((Number) Sql.one(database,
-                "SELECT count(*) AS total FROM product_reviews").get("total")).longValue();
-        return Api.page(rows.stream().map(row -> present(row, true)).toList(), page, 50, total);
+                "SELECT count(*) AS total FROM product_reviews WHERE product_id=?",productId).get("total")).longValue();
+        return Api.page(rows.stream().map(row -> present(row, true)).toList(),page,size,total);
     }
 
     @PATCH @Path("/admin/{id}/visibility")

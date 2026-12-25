@@ -41,7 +41,7 @@ public class MediaResource {
     }
 
     @POST @jakarta.ws.rs.Path("/reviews/media")
-    @RolesAllowed({"USER", "ADMIN"})
+    @RolesAllowed("USER")
     @Consumes({"image/jpeg", "image/png", "image/webp"})
     @Produces(MediaType.APPLICATION_JSON)
     public Map<String, Object> uploadReview(InputStream stream, @HeaderParam("Content-Type") String contentType) throws IOException {

@@ -562,27 +562,29 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
     })
 
 
-def conversation_messages(db, conversation_id: UUID) -> list[dict]:
+def conversation_messages(db, conversation_id: UUID, *, limit: int | None = None, offset: int = 0) -> list[dict]:
     messages = db.execute(
         'SELECT id,role,content,answer_meta,created_at AS "createdAt" FROM chat_messages '
-        "WHERE conversation_id=%s ORDER BY created_at,id", (conversation_id,),
+        "WHERE conversation_id=%s ORDER BY created_at,id LIMIT %s OFFSET %s", (conversation_id, limit, offset),
     ).fetchall()
+    if not messages:
+        return []
+    message_ids = [row["id"] for row in messages]
     sources = {}
     for row in db.execute(
         """
         SELECT s.message_id,coalesce(s.source_ref,s.document_id::text,s.id::text) AS "documentId",
            s.title,s.excerpt,s.relevance_score AS "relevanceScore",s.source_url AS url,
            s.image_url AS "imageUrl",s.citation
-        FROM chat_message_sources s JOIN chat_messages m ON m.id=s.message_id
-        WHERE m.conversation_id=%s ORDER BY s.citation NULLS LAST,s.id
-        """, (conversation_id,),
+        FROM chat_message_sources s WHERE s.message_id=ANY(%s) ORDER BY s.citation NULLS LAST,s.id
+        """, (message_ids,),
     ).fetchall():
         sources.setdefault(row.pop("message_id"), []).append(row)
     suggestions = {}
     for row in db.execute(
         "SELECT s.message_id,s.product_id FROM chat_message_product_suggestions s "
-        "JOIN chat_messages m ON m.id=s.message_id WHERE m.conversation_id=%s ORDER BY s.position",
-        (conversation_id,),
+        "WHERE s.message_id=ANY(%s) ORDER BY s.position",
+        (message_ids,),
     ).fetchall():
         suggestions.setdefault(row["message_id"], []).append(row["product_id"])
     for message in messages:
@@ -620,20 +622,35 @@ def conversation(conversation_id: UUID, user: dict | None = Depends(current_user
     return ok({"id": conversation_id, "messages": messages})
 
 
+def admin_page(rows: list[dict], page: int, size: int, total: int):
+    return ok({"content": rows, "page": page, "size": size, "totalElements": total,
+               "totalPages": (total + size - 1) // size, "last": page * size >= total})
+
+
 @app.get("/api/v1/admin/ai-conversations")
-def admin_conversations(_: dict = Depends(admin_user)):
+def admin_conversations(page: int = Query(1, ge=1, le=1000000), _: dict = Depends(admin_user)):
+    size = 10
     with connection() as db:
+        total = db.execute("SELECT count(*) AS n FROM conversations").fetchone()["n"]
         rows = db.execute(
-            'SELECT id,user_id AS "userId",created_at AS "createdAt",'
-            'updated_at AS "updatedAt" FROM conversations ORDER BY updated_at DESC LIMIT 500'
+            'SELECT c.id,c.updated_at AS "updatedAt", '
+            '(SELECT count(*) FROM chat_messages m WHERE m.conversation_id=c.id) AS "messageCount" '
+            'FROM conversations c ORDER BY c.updated_at DESC,c.id LIMIT %s OFFSET %s',
+            (size, (page - 1) * size),
         ).fetchall()
-    return ok(rows)
+    return admin_page(rows, page, size, total)
 
 
 @app.get("/api/v1/admin/ai-conversations/{conversation_id}")
-def admin_conversation(conversation_id: UUID, _: dict = Depends(admin_user)):
+def admin_conversation(conversation_id: UUID, page: int = Query(1, ge=1, le=1000000),
+                       _: dict = Depends(admin_user)):
+    size = 20
     with connection() as db:
-        if not db.execute("SELECT 1 FROM conversations WHERE id=%s", (conversation_id,)).fetchone():
+        row = db.execute(
+            "SELECT (SELECT count(*) FROM chat_messages WHERE conversation_id=c.id) AS n "
+            "FROM conversations c WHERE c.id=%s", (conversation_id,),
+        ).fetchone()
+        if not row:
             raise HTTPException(status_code=404, detail="Conversation not found")
-        messages = conversation_messages(db, conversation_id)
-    return ok({"id": conversation_id, "messages": messages})
+        messages = conversation_messages(db, conversation_id, limit=size, offset=(page - 1) * size)
+    return admin_page(messages, page, size, row["n"])

@@ -1,4 +1,5 @@
 import { MessengerLink } from '../chat/Messenger';
+import { CancellationPanel, CancellationBadge } from '../../components/CancellationPanel';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
@@ -24,6 +25,7 @@ import { formatCurrency, formatDate, formatOrderStatus } from '../../utils/forma
 import { getCardImageUrl, getThumbnailUrl, showOriginalOrPlaceholder, showProductPlaceholder } from '../../utils/images';
 
 function AccountShell({ children }: { children: React.ReactNode }) {
+  const admin = useAuthStore(state => state.user?.role === 'ADMIN');
   const logout = useAuthStore((state) => state.logout);
   const navigate = useNavigate();
   return (
@@ -34,15 +36,19 @@ function AccountShell({ children }: { children: React.ReactNode }) {
           <NavLink className="account-nav" to="/account/profile">
             Thông tin cá nhân
           </NavLink>
-          <NavLink className="account-nav" to="/account/addresses">
-            Sổ địa chỉ
-          </NavLink>
-          <NavLink className="account-nav" to="/account/orders">
-            Đơn hàng của tôi
-          </NavLink>
-          <NavLink className="account-nav" to="/wishlist">
-            Yêu thích
-          </NavLink>
+          {admin ? (
+            <NavLink className="account-nav" to="/admin">Bảng điều khiển</NavLink>
+          ) : <>
+            <NavLink className="account-nav" to="/account/addresses">
+              Sổ địa chỉ
+            </NavLink>
+            <NavLink className="account-nav" to="/account/orders">
+              Đơn hàng của tôi
+            </NavLink>
+            <NavLink className="account-nav" to="/wishlist">
+              Yêu thích
+            </NavLink>
+          </>}
           {useDbAuth && (
             <NavLink className="account-nav flex items-center gap-2" to="/login/qr/scan">
               <QrCode size={15} />
@@ -78,12 +84,12 @@ export function ProfilePage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
-  const loyalty = useQuery({ queryKey: ['loyalty', user.id], queryFn: loyaltyService.mine, enabled: useDbAuth,
+  const loyalty = useQuery({ queryKey: ['loyalty', user.id], queryFn: loyaltyService.mine, enabled: useDbAuth && user.role === 'USER',
     staleTime: 0, refetchOnWindowFocus: true, refetchInterval: 15000,
   });
   return (
     <AccountShell>
-      <div className="panel mb-5">
+      {user.role === 'USER' && <div className="panel mb-5">
         <h2 className="text-xl font-bold">Hạng thành viên</h2>
         {!useDbAuth ? <p className="mt-3 text-slate-500">Đăng nhập vào cửa hàng để xem điểm thành viên.</p> :
           loyalty.isLoading ? <p className="mt-3 text-slate-500">Đang tải quyền lợi...</p> :
@@ -95,7 +101,7 @@ export function ProfilePage() {
             <p className="sm:col-span-3 text-sm text-slate-500">Mỗi {formatCurrency(loyalty.data!.vndPerPoint)} tiền hàng sau giảm giá được 1 điểm khi đơn đã giao và thanh toán thành công.</p>
             {!!loyalty.data!.offers.length && <div className="sm:col-span-3 border-t pt-3"><h3 className="font-bold mb-2">Ưu đãi dành cho bạn</h3>{loyalty.data!.offers.map((offer) => <p key={`${offer.name}-${offer.endsAt}`} className="text-sm">{offer.name}: giảm {offer.discountType === 'PERCENT' ? `${offer.discountValue}%` : formatCurrency(offer.discountValue)} cho đơn từ {formatCurrency(offer.minSubtotal)}</p>)}</div>}
           </div>}
-      </div>
+      </div>}
       <div className="panel">
         <h2 className="text-xl font-bold mb-5">Thông tin cá nhân</h2>
         <form
@@ -471,6 +477,7 @@ export function OrdersPage() {
                     <div className="mb-3 flex flex-wrap items-center gap-2">
                       <PaymentStatusBadge order={order} />
                       <OrderPoints order={order} />
+                      <CancellationBadge order={order} />
                       {order.paymentStatus === 'PENDING' && <Link className="text-sm font-semibold text-brand underline" to={`/account/orders/${order.id}`}>Xem mã QR</Link>}
                     </div>}
                   <div className="flex items-center gap-3">
@@ -534,6 +541,7 @@ export function OrdersPage() {
   );
 }
 export function OrderDetailPage() {
+  const userId = useAuthStore(state => state.user?.id);
   const { orderId } = useParams();
   const [params, setParams] = useSearchParams();
   const [paymentOpen, setPaymentOpen] = useState(false);
@@ -546,7 +554,7 @@ export function OrderDetailPage() {
     isFetching,
     refetch,
   } = useQuery({
-    queryKey: ['order', orderId],
+    queryKey: ['order', orderId, userId],
     queryFn: () => orderService.byId(orderId!),
     enabled: !!orderId,
     refetchInterval: 15000,
@@ -560,7 +568,7 @@ export function OrderDetailPage() {
     },
   });
   const { data: myReviews = [] } = useQuery({
-    queryKey: ['my-reviews', orderId],
+    queryKey: ['my-reviews', orderId, userId],
     queryFn: () => reviewService.mine(orderId!),
     enabled: !!orderId && order?.status === 'DELIVERED',
   });
@@ -611,6 +619,7 @@ export function OrderDetailPage() {
             </div>
           </div>
           <MessengerLink orderCode={order.orderCode} />
+          <CancellationPanel key={order.id} order={order} />
           <p className="text-sm text-slate-500 mb-6">Đặt ngày {formatDate(order.createdAt)}</p>
           {order.items.map((item) => {
             const productUrl = `/products/${item.productSlug || item.productId}`;
@@ -706,7 +715,7 @@ export function OrderDetailPage() {
             )}
           </div>
           <OrderTimeline history={order.history} />
-          {['PENDING', 'CONFIRMED'].includes(order.status) && (
+          {order.paymentStatus !== 'PAID' && ['PENDING', 'CONFIRMED'].includes(order.status) && (
             <button
               onClick={() => {
                 if (window.confirm('Bạn muốn hủy đơn hàng này?')) mutation.mutate();

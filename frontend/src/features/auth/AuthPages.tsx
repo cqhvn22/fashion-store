@@ -59,7 +59,7 @@ export function LoginPage() {
   });
 
   if (user && (!useDbAuth || hasAccessToken()))
-    return <Navigate to="/account/profile" replace />;
+    return <Navigate to={user.role === 'ADMIN' ? '/admin' : '/account/profile'} replace />;
 
   return (
     <div className="container-shell py-12 md:py-16 max-w-5xl">
@@ -94,7 +94,7 @@ export function LoginPage() {
               }
               try {
                 await login(values.email, values.password);
-                navigate(returnTo);
+                navigate(useAuthStore.getState().user?.role === 'ADMIN' ? '/admin' : returnTo, { replace: true });
               } catch (error) {
                 setServerError(error instanceof Error ? error.message : 'Đăng nhập thất bại.');
               }

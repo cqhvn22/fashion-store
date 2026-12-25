@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useAuthStore } from '../stores/authStore';
+import { demoUsers } from '../mocks/catalog';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   orderService,
   syncMockOrdersFromDevServer,
@@ -32,9 +34,24 @@ describe('Quản lý đơn hàng & Đồng bộ mock orders', () => {
     selected: true,
   };
 
+  const signIn = (id: string) => useAuthStore.setState({ user: { ...demoUsers[0], role: 'USER', id } });
+  afterEach(() => { useAuthStore.setState({ user: null }); });
+
   beforeEach(() => {
     localStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it('chỉ chủ đơn được mở đơn qua trang khách hàng, admin dùng trang quản trị', async () => {
+    const order = await orderService.create({ userId: 'owner', items: [sampleItem], address: sampleAddress });
+    signIn('other');
+    await expect(orderService.byId(order.id)).rejects.toThrow('Không tìm thấy');
+    await expect(orderService.cancel(order.id)).rejects.toThrow('Không tìm thấy');
+    await expect(orderService.adminById(order.id)).rejects.toThrow('Không có quyền');
+    useAuthStore.setState({ user: { ...demoUsers[0], id: 'admin', role: 'ADMIN' } });
+    await expect(orderService.byId(order.id)).rejects.toThrow('Không tìm thấy');
+    await expect(orderService.adminById(order.id)).resolves.toMatchObject({ id: order.id, status: 'PENDING' });
+    await expect(orderService.create({ userId: 'admin', items: [sampleItem], address: sampleAddress })).rejects.toThrow('không thể đặt hàng');
   });
 
   it('tạo đơn hàng mới thành công và hiển thị đầu danh sách', async () => {
@@ -67,6 +84,7 @@ describe('Quản lý đơn hàng & Đồng bộ mock orders', () => {
     expect(updated.status).toBe('CONFIRMED');
     expect(updated.history.some((h) => h.status === 'CONFIRMED')).toBe(true);
 
+    signIn(order.userId);
     const reloaded = await orderService.byId(order.id);
     expect(reloaded.status).toBe('CONFIRMED');
   });
@@ -172,6 +190,7 @@ describe('Quản lý đơn hàng & Đồng bộ mock orders', () => {
     }));
 
     // 3. Khi tab người dùng gọi byId(id), hệ thống tự động đồng bộ và lấy lịch sử mới nhất
+    signIn(initial.userId);
     const reloaded = await orderService.byId(initial.id);
     expect(reloaded.status).toBe('SHIPPING');
     expect(reloaded.history.length).toBe(4);
@@ -200,6 +219,7 @@ describe('Quản lý đơn hàng & Đồng bộ mock orders', () => {
     }));
 
     // Gọi byId liên tiếp
+    signIn(initial.userId);
     await orderService.byId(initial.id);
     await orderService.byId(initial.id);
 

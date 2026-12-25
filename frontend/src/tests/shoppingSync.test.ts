@@ -69,9 +69,24 @@ describe('Mua ngay', () => {
 });
 
 describe('Đồng bộ theo tài khoản', () => {
+  it('không đồng bộ hoặc gộp giỏ khách vào tài khoản admin kể cả khi xem cửa hàng', async () => {
+    const get = vi.spyOn(httpClient, 'get').mockRejectedValue(new Error('unexpected'));
+    useCartStore.setState({ items: [item] });
+    useWishlistStore.setState({ ids: ['shirt'] });
+    useAuthStore.setState({ user: { ...user, role: 'ADMIN' } });
+    stop = setupShoppingSync();
+    shoppingScope.setState({ active: false });
+    shoppingScope.setState({ active: true });
+    await refreshShopping();
+    expect(get).not.toHaveBeenCalled();
+    expect(useShoppingSync.getState()).toEqual({ failed: false, loading: false });
+    expect(localStorage.getItem('fashionhub_cart')).toContain('blue');
+    expect(localStorage.getItem('fashionhub_wishlist')).toContain('shirt');
+  });
+
   it('tạm ngừng đồng bộ ở trang quản trị và thử lại khi quay về cửa hàng', async () => {
     const get = vi.spyOn(httpClient, 'get').mockRejectedValue(new Error('offline'));
-    useAuthStore.setState({ user: { ...user, role: 'ADMIN' } });
+    useAuthStore.setState({ user: { ...user, role: 'USER' } });
     shoppingScope.setState({ active: false });
     stop = setupShoppingSync();
     window.dispatchEvent(new Event('focus'));

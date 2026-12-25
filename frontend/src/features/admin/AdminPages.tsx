@@ -1,4 +1,5 @@
 import { createUuid } from '../../services/storage';
+import { CancellationBadge, CancellationPanel } from '../../components/CancellationPanel';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -23,10 +24,13 @@ import { bannerService } from '../../services/banners';
 import { BannerImageEditor } from './BannerImageEditor';
 import { usePeriodReport } from './reportPeriods';
 import { readLocal, writeLocal } from '../../services/storage';
-import type { Category, HomeBanner, Order, OrderStatus, Product, ProductImage, User } from '../../types/models';
+import type { Category, ChatMessage, HomeBanner, PageResponse, OrderStatus, Product, ProductImage, User } from '../../types/models';
 import { formatCurrency, formatDate, formatOrderStatus } from '../../utils/format';
 import { getCardImageUrl, getThumbnailUrl, showProductPlaceholder } from '../../utils/images';
-import { getPaginationItems } from '../../utils/pagination';
+import { HeaderMenuEditor } from './HeaderMenuEditor';
+import { headerMenu } from '../../utils/headerMenu';
+import { AdminPager, useAdminSearch } from './AdminPager';
+import { getPaginationItems, localPage } from '../../utils/pagination';
 
 function AdminModal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
@@ -1031,20 +1035,21 @@ export function AdminInventory() {
 }
 export function AdminOrders() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-  const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
-  const [search, setSearch] = useState('');
+  const [invoiceId, setInvoiceId] = useState('');
+  const { input, setInput, q, page, setPage } = useAdminSearch();
   const [status, setStatus] = useState('');
-  const { data: orders = [], error, refetch, isFetching } = useQuery({
-    queryKey: ['admin-orders'],
-    queryFn: () => orderService.list(),
+  const { data, error, refetch, isFetching, isPending } = useQuery({
+    queryKey: ['admin-orders', page, q, status],
+    queryFn: ({ signal }) => orderService.adminPage(page, q, status, signal),
     refetchInterval: 15000,
     refetchOnWindowFocus: 'always',
   });
-  const filtered = orders.filter(
-    (item) =>
-      item.orderCode.toLowerCase().includes(search.toLowerCase()) &&
-      (!status || item.status === status),
-  );
+  const invoice = useQuery({
+    queryKey: ['order', invoiceId, 'admin'],
+    queryFn: () => orderService.adminById(invoiceId),
+    enabled: !!invoiceId,
+    staleTime: 0,
+  });
   return (
     <>
       <PageHeading eyebrow="ORDER MANAGEMENT" title="Quản lý đơn hàng" />
@@ -1055,15 +1060,19 @@ export function AdminOrders() {
               aria-label="Tìm mã đơn"
               className="field max-w-xs"
               placeholder="Tìm mã đơn hàng"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              type="search" maxLength={100}
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
             />
             <select
               className="field w-48"
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
+              value={status} aria-label="Lọc trạng thái đơn"
+              onChange={(event) => { setStatus(event.target.value); setPage(1); }}
             >
               <option value="">Tất cả trạng thái</option>
+              <option value="REQUESTED">Chờ duyệt hủy</option>
+              <option value="APPROVED">Chờ hoàn tiền</option>
+              <option value="REFUNDED">Đã hoàn tiền</option>
               {(
                 [
                   'PENDING',
@@ -1074,7 +1083,7 @@ export function AdminOrders() {
                   'CANCELLED',
                 ] as OrderStatus[]
               ).map((item) => (
-                <option key={item}>{item}</option>
+                <option key={item} value={item}>{formatOrderStatus(item)}</option>
               ))}
             </select>
           </div>
@@ -1091,7 +1100,7 @@ export function AdminOrders() {
         </div>
         {error ? (
           <ErrorState error={error} />
-        ) : filtered.length ? (
+        ) : isPending ? <p>Đang tải đơn hàng…</p> : data.content.length ? (
           <div className="overflow-x-auto">
             <table className="data-table">
               <thead>
@@ -1105,9 +1114,9 @@ export function AdminOrders() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((item) => (
+                {data.content.map((item) => (
                   <tr key={item.id}>
-                    <td className="font-medium">{item.orderCode}</td>
+                    <td className="font-medium">{item.orderCode}<CancellationBadge status={item.cancellationStatus} /></td>
                     <td>{formatDate(item.createdAt)}</td>
                     <td>
                       <Badge
@@ -1134,7 +1143,7 @@ export function AdminOrders() {
                         </button>
                         <button
                           className="text-slate-600 hover:text-ink flex items-center gap-1 text-xs px-2 py-1 rounded border border-slate-200 hover:border-slate-400 bg-white"
-                          onClick={() => setInvoiceOrder(item)}
+                          onClick={() => setInvoiceId(item.id)}
                           title="In hóa đơn & Phiếu đóng gói"
                         >
                           <Printer size={13} />
@@ -1150,16 +1159,16 @@ export function AdminOrders() {
         ) : (
           <EmptyState />
         )}
+        <AdminPager label="đơn hàng" data={data} onPage={setPage} />
       </div>
       {selectedOrderId && <AdminModal title="Chi tiết đơn hàng" onClose={() => setSelectedOrderId(null)}>
         <AdminOrderDetail orderIdOverride={selectedOrderId} onClose={() => setSelectedOrderId(null)} />
       </AdminModal>}
-      {invoiceOrder && (
-        <OrderInvoiceModal
-          order={invoiceOrder}
-          onClose={() => setInvoiceOrder(null)}
-        />
-      )}
+      {invoiceId && (invoice.error || invoice.isFetching || !invoice.data
+        ? <AdminModal title="In đơn" onClose={() => setInvoiceId('')}>
+            {invoice.error ? <ErrorState error={invoice.error} /> : <p>Đang tải hóa đơn…</p>}
+          </AdminModal>
+        : <OrderInvoiceModal order={invoice.data} onClose={() => setInvoiceId('')} />)}
     </>
   );
 }
@@ -1169,8 +1178,8 @@ export function AdminOrderDetail({ orderIdOverride, onClose }: { orderIdOverride
   const [showInvoice, setShowInvoice] = useState(false);
   const client = useQueryClient();
   const { data: order, error, isFetching, refetch } = useQuery({
-    queryKey: ['order', orderId],
-    queryFn: () => orderService.byId(orderId!),
+    queryKey: ['order', orderId, 'admin'],
+    queryFn: () => orderService.adminById(orderId!),
     enabled: !!orderId,
     refetchInterval: 15000,
     refetchOnWindowFocus: 'always',
@@ -1233,6 +1242,7 @@ export function AdminOrderDetail({ orderIdOverride, onClose }: { orderIdOverride
       />
       <div className="grid lg:grid-cols-[1fr_300px] gap-5">
         <div className="panel">
+          <CancellationPanel key={order.id} order={order} admin />
           <h2 className="font-bold mb-4">Sản phẩm</h2>
           {order.items.map((item) => {
             const productUrl = `/products/${item.productSlug || item.productId}`;
@@ -1343,7 +1353,9 @@ export function AdminOrderDetail({ orderIdOverride, onClose }: { orderIdOverride
               }}>Xác nhận đã thu COD và cộng điểm</button>}
             {collect.error && <p role="alert">{collect.error.message}</p>}
             {order.paymentMethod === 'COD' && <PaymentStatusBadge order={order} />}
-            {transitions[order.status].filter(next => order.paymentMethod !== 'PAYOS' || order.paymentStatus === 'PAID' || next === 'CANCELLED').map((status) => (
+            {order.cancellation?.status !== 'REQUESTED' && transitions[order.status].filter(next =>
+              next === 'CANCELLED' ? order.paymentStatus !== 'PAID' :
+                order.paymentMethod !== 'PAYOS' || order.paymentStatus === 'PAID').map((status) => (
               <button
                 key={status}
                 disabled={mutation.isPending}
@@ -1425,9 +1437,14 @@ export function AdminReports() {
 export function AdminUsers() {
   const client = useQueryClient();
   const [localStatuses, setLocalStatuses] = useState(() => readLocal<Record<string, User['status']>>('fashionhub_user_status', {}));
+  const { input, setInput, q, page, setPage } = useAdminSearch();
   const users = useQuery({
-    queryKey: ['admin-users'], enabled: useDbAuth,
-    queryFn: async () => (await httpClient.get<{data: typeof demoUsers}>('/admin/users')).data.data,
+    queryKey: ['admin-users', q, page],
+    queryFn: async ({ signal }) => {
+      if (!useDbAuth) return localPage(demoUsers.filter(user =>
+        [user.fullName, user.email, user.phone].some(value => value?.toLowerCase().includes(q.toLowerCase()))), page, 20);
+      return (await httpClient.get<{ data: PageResponse<User> }>('/admin/users', { params: { q, page }, signal })).data.data;
+    },
   });
   const updateStatus = useMutation({
     mutationFn: async ({ id, status }: Pick<User, 'id' | 'status'>) => {
@@ -1438,11 +1455,7 @@ export function AdminUsers() {
         setLocalStatuses(updated);
       }
     },
-    onSuccess: (_, change) => {
-      client.setQueryData<User[]>(['admin-users'], (items) =>
-        items?.map((item) => item.id === change.id ? { ...item, status: change.status } : item));
-      void client.invalidateQueries({ queryKey: ['admin-users'] });
-    },
+    onSuccess: () => client.invalidateQueries({ queryKey: ['admin-users'] }),
   });
   return (
     <>
@@ -1451,15 +1464,18 @@ export function AdminUsers() {
         eyebrow="ADMIN"
         description="Xem các tài khoản trong cửa hàng."
       />
+      <input className="field max-w-md mb-4" aria-label="Tìm người dùng" type="search" maxLength={255}
+        placeholder="Tìm tên, email hoặc số điện thoại" value={input} onChange={event => setInput(event.target.value)} />
       {updateStatus.error && <ErrorState error={updateStatus.error} />}
-      {users.error ? (<ErrorState error={users.error} />) : useDbAuth && users.isPending ? (
+      {users.error ? (<ErrorState error={users.error} />) : users.isPending ? (
         <p>Đang tải tài khoản…</p>
       ) : (
-        <div className="panel">
+        <div className="panel overflow-x-auto">
           <table className="data-table">
             <thead>
               <tr>
                 <th>Họ tên</th>
+                <th>Điện thoại</th>
                 <th>Email</th>
                 <th>Vai trò</th>
                 <th>Trạng thái</th>
@@ -1467,11 +1483,12 @@ export function AdminUsers() {
               </tr>
             </thead>
             <tbody>
-              {(useDbAuth ? users.data ?? [] : demoUsers).map((user) => {
+              {users.data.content.map((user) => {
                 const status = useDbAuth ? user.status : localStatuses[user.id] ?? user.status;
                 return (
                 <tr key={user.id}>
                   <td>{user.fullName}</td>
+                  <td>{user.phone || '—'}</td>
                   <td>{user.email}</td>
                   <td>{user.role}</td>
                   <td><Badge tone={status === 'LOCKED' ? 'danger' : 'success'}>
@@ -1486,54 +1503,66 @@ export function AdminUsers() {
               ); })}
             </tbody>
           </table>
+          {!users.data.content.length && <p className="py-4 text-sm">Không tìm thấy tài khoản phù hợp.</p>}
+          <AdminPager data={users.data} label="tài khoản" onPage={setPage} />
         </div>
       )}
     </>
   );
 }
 export function AdminConversations() {
-  const local = useDbAi ? [] : mockConversations.list();
-  const list = useQuery({ queryKey: ['admin-ai-conversations'], enabled: useDbAi,
-    queryFn: async () => (await httpClient.get<{data: {id: string; updatedAt: string}[]}>('/admin/ai-conversations')).data.data });
-  const ids = useDbAi ? (list.data ?? []).map(row => row.id) : [...new Set(local.map(row => row.conversationId))];
-  const [selection, setSelected] = useState('');
-  const selected = ids.includes(selection) ? selection : ids[0] ?? '';
-  const detail = useQuery({ queryKey: ['admin-ai-conversation', selected], enabled: useDbAi && !!selected,
-    queryFn: async () => (await httpClient.get<{data: {messages: typeof local}}>(`/admin/ai-conversations/${selected}`)).data.data.messages });
-  const messages = useDbAi ? detail.data ?? [] : local;
+  const [page, setPage] = useState(1);
+  const [messagePage, setMessagePage] = useState(1);
+  const [selected, setSelected] = useState('');
+  type Conversation = { id: string; updatedAt: string; messageCount: number };
+  const list = useQuery({
+    queryKey: ['admin-ai-conversations', page],
+    queryFn: async ({ signal }) => {
+      if (!useDbAi) {
+        const groups = new Map<string, Conversation>();
+        for (const item of mockConversations.list()) {
+          const id = item.conversationId;
+          groups.set(id, { id, updatedAt: item.createdAt, messageCount: (groups.get(id)?.messageCount ?? 0) + 1 });
+        }
+        return localPage([...groups.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), page, 10);
+      }
+      return (await httpClient.get<{ data: PageResponse<Conversation> }>('/admin/ai-conversations',
+        { params: { page }, signal })).data.data;
+    },
+  });
+  const detail = useQuery({
+    queryKey: ['admin-ai-conversation', selected, messagePage],
+    enabled: !!selected,
+    queryFn: async ({ signal }) => {
+      if (!useDbAi) return localPage(mockConversations.list().filter(item => item.conversationId === selected), messagePage, 20);
+      return (await httpClient.get<{ data: PageResponse<ChatMessage> }>(`/admin/ai-conversations/${selected}`,
+        { params: { page: messagePage }, signal })).data.data;
+    },
+  });
   return (
     <>
-      <PageHeading
-        title="Hội thoại AI"
-        eyebrow="TRỢ LÝ MUA SẮM"
-        description="Chọn hội thoại để xem câu hỏi và câu trả lời."
-      />
-      {list.error ? (<ErrorState error={list.error} />) : useDbAi && list.isPending ? (
-        <p>Đang tải hội thoại…</p>
-      ) : !ids.length ? (
-        <EmptyState
-          title="Chưa có hội thoại"
-          description="Hãy thử đặt câu hỏi cho trợ lý mua sắm để bắt đầu hội thoại."
-        />
-      ) : (
-        <div className="grid md:grid-cols-[240px_1fr] gap-5">
-          <div className="panel space-y-2">
-            {ids.map((id) => (
-              <button
-                key={id}
-                onClick={() => setSelected(id)}
-                className={`block w-full text-left border rounded p-3 text-sm ${selected === id ? 'border-brand bg-orange-50' : ''}`}
-              >
-                {useDbAi ? formatDate(list.data!.find(row => row.id === id)!.updatedAt) : (messages.find(row => row.conversationId === id && row.role === 'USER')?.content ?? id)}
-              </button>
-            ))}
+      <PageHeading title="Hội thoại AI" eyebrow="TRỢ LÝ MUA SẮM" description="Chọn hội thoại để xem câu hỏi và câu trả lời." />
+      {list.error ? <ErrorState error={list.error} /> : list.isPending ? <p>Đang tải hội thoại…</p>
+        : !list.data.content.length ? <EmptyState title="Chưa có hội thoại" /> : (
+        <div className="grid md:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] gap-5 items-start">
+          <div className="panel">
+            <div className="space-y-2 max-h-64 md:max-h-[60vh] overflow-y-auto">
+              {list.data.content.map(row => <button type="button" key={row.id}
+                aria-pressed={selected === row.id}
+                onClick={() => { setSelected(row.id); setMessagePage(1); }}
+                className={`block w-full text-left border rounded p-3 text-sm ${selected === row.id ? 'border-brand bg-red-50' : 'hover:bg-slate-50'}`}>
+                <span className="block font-semibold">{formatDate(row.updatedAt)}</span>
+                <span className="text-xs text-slate-600">#{row.id.slice(0, 8)} · {row.messageCount} tin nhắn</span>
+              </button>)}
+            </div>
+            <AdminPager data={list.data} label="hội thoại" onPage={next => { setPage(next); setSelected(''); }} />
           </div>
-          <div className="panel space-y-3">
-            {detail.error && <ErrorState error={detail.error} />}
-            {useDbAi && detail.isPending && <p>Đang tải tin nhắn…</p>}
-            {messages
-              .filter((item) => useDbAi || item.conversationId === selected)
-              .map((item) => (
+          <div className="panel space-y-3 break-words">
+            {!selected ? <p className="text-sm text-slate-600">Chọn một hội thoại để xem nội dung.</p>
+              : detail.error ? <ErrorState error={detail.error} />
+              : detail.isPending ? <p>Đang tải tin nhắn…</p>
+              : !detail.data.content.length ? <p>Chưa có tin nhắn.</p>
+              : detail.data.content.map(item => (
                 <div key={item.id} className="border-b pb-3 text-sm">
                   <strong>{item.role === 'USER' ? 'Khách hỏi' : 'Trợ lý'}</strong>
                   <p className="mt-1 whitespace-pre-wrap">{item.content}</p>
@@ -1558,6 +1587,7 @@ export function AdminConversations() {
                   <small className="text-slate-500">{formatDate(item.createdAt)}</small>
                 </div>
               ))}
+            {selected && <AdminPager data={detail.data} label="tin nhắn" onPage={setMessagePage} />}
           </div>
         </div>
       )}
@@ -1567,7 +1597,9 @@ export function AdminConversations() {
 
 export function AdminCategories() {
   const client = useQueryClient();
-  const { data: categories = [], error } = useQuery({
+  const [editingMenu, setEditingMenu] = useState(false);
+  const [menuSaved, setMenuSaved] = useState(false);
+  const { data: categories = [], error, isPending } = useQuery({
     queryKey: ['admin-categories'],
     queryFn: categoryService.listAdmin,
   });
@@ -1645,6 +1677,7 @@ export function AdminCategories() {
     }
     return level;
   };
+  const menuIds = headerMenu(categories).map(item => item.id);
   const orderedCategories: Category[] = [];
   const visit = (parent: string | null) => {
     categories.filter((item) => (item.parentId ?? null) === parent)
@@ -1668,8 +1701,22 @@ export function AdminCategories() {
         eyebrow="CATALOG"
         title="Quản lý danh mục"
         description="Danh mục được dùng chung với bộ lọc và điều hướng cửa hàng."
-        action={<button className="btn-primary" onClick={() => start()}>+ Thêm danh mục</button>}
+        action={<div className="flex flex-wrap gap-2">
+          <button className="btn-outline" disabled={isPending || !!error}
+            onClick={() => { setMenuSaved(false); setEditingMenu(true); }}>
+            Chỉnh menu đầu trang
+          </button>
+          <button className="btn-primary" onClick={() => start()}>+ Thêm danh mục</button>
+        </div>}
       />
+
+      {editingMenu && (
+        <AdminModal title="Menu đầu trang" onClose={() => setEditingMenu(false)}>
+          <HeaderMenuEditor categories={categories} onClose={() => setEditingMenu(false)}
+            onSaved={() => { setEditingMenu(false); setMenuSaved(true); }} />
+        </AdminModal>
+      )}
+      {menuSaved && <p role="status" className="mb-4 text-sm text-emerald-700">Đã cập nhật menu đầu trang.</p>}
 
       {/* Navigation Switcher Tabs */}
       <div className="flex items-center gap-2 mb-6 border-b border-slate-200">
@@ -1696,6 +1743,7 @@ export function AdminCategories() {
                 <th>Tên</th>
                 <th>Slug</th>
                 <th>Trạng thái</th>
+                <th>Menu đầu trang</th>
                 <th>Sản phẩm</th>
                 <th></th>
               </tr>
@@ -1712,6 +1760,7 @@ export function AdminCategories() {
                       {item.isActive ? 'Hiển thị' : 'Đã ẩn'}
                     </Badge>
                   </td>
+                  <td>{menuIds.indexOf(item.id) + 1 || '—'}</td>
                   <td>
                     <span className="font-semibold text-ink">
                       {categoryProductCountMap.get(item.id) ?? 0}

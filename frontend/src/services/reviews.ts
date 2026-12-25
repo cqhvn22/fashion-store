@@ -1,3 +1,4 @@
+import { localPage } from '../utils/pagination';
 import { createUuid } from './storage';
 import type { ApiResponse, PageResponse, ProductReview, ReviewEligibility, ReviewPage } from '../types/models';
 import { httpClient, useDbCatalog } from './httpClient';
@@ -41,6 +42,8 @@ export interface ReviewDraft {
   content: string;
   imageUrls: string[];
 }
+
+export type ReviewedProduct = { productId: string; productName: string; slug: string; reviewCount: number };
 
 export const reviewService = {
   async product(productId: string, page = 1, rating?: number, withImages = false): Promise<ReviewPage> {
@@ -110,13 +113,32 @@ export const reviewService = {
     const { data } = await httpClient.put<ApiResponse<ProductReview>>(`/reviews/${id}`, draft);
     return data.data;
   },
-  async adminList(page = 1): Promise<PageResponse<ProductReview>> {
+  async adminProducts(page: number, signal?: AbortSignal): Promise<PageResponse<ReviewedProduct>> {
     if (!useDbCatalog) {
-      const content = mockReviews().slice((page - 1) * 50, page * 50);
-      return { content, page, size: 50, totalElements: mockReviews().length,
-        totalPages: Math.ceil(mockReviews().length / 50), last: page * 50 >= mockReviews().length };
+      const groups = new Map<string, ReviewedProduct>();
+      const products = getMockProducts();
+      for (const review of mockReviews()) {
+        const id = review.productId;
+        const group = groups.get(id);
+        if (group) group.reviewCount++;
+        else {
+          const product = products.find(p => p.id === id);
+          groups.set(id, { productId: id, productName: product?.name ?? review.productName ?? id,
+            slug: product?.slug ?? id, reviewCount: 1 });
+        }
+      }
+      return localPage([...groups.values()], page, 15);
     }
-    const { data } = await httpClient.get<ApiResponse<PageResponse<ProductReview>>>('/reviews/admin', { params: { page } });
+    const { data } = await httpClient.get<ApiResponse<PageResponse<ReviewedProduct>>>('/reviews/admin/products', {
+      params: { page }, signal,
+    });
+    return data.data;
+  },
+  async adminList(productId: string, page: number, signal?: AbortSignal): Promise<PageResponse<ProductReview>> {
+    if (!useDbCatalog) return localPage(mockReviews().filter(row => row.productId === productId), page, 10);
+    const { data } = await httpClient.get<ApiResponse<PageResponse<ProductReview>>>('/reviews/admin', {
+      params: { page, productId }, signal,
+    });
     return data.data;
   },
   async setVisibility(id: string, visible: boolean): Promise<void> {

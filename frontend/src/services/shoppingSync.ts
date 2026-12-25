@@ -229,7 +229,7 @@ export function setupShoppingSync() {
   let owner: string | undefined;
   const select = () => {
     const { ready, user } = useAuthStore.getState();
-    if (!shoppingScope.getState().active) {
+    if (user?.role === 'ADMIN' || !shoppingScope.getState().active) {
       session?.abort.abort();
       session = undefined;
       useShoppingSync.setState({ loading: false, failed: false });

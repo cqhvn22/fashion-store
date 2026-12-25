@@ -33,10 +33,10 @@ public class LoyaltyResource {
             Long discountValue, Long minSubtotal, Instant startsAt, Instant endsAt, Boolean isEnabled) {}
     public record Discount(UUID promotionId, long amount) {}
 
-    @GET @Path("/loyalty/me") @RolesAllowed({"USER", "ADMIN"})
+    @GET @Path("/loyalty/me") @RolesAllowed("USER")
     public Map<String, Object> mine() { return Api.ok(summary(UUID.fromString(jwt.getSubject()))); }
 
-    @GET @Path("/loyalty/quote") @RolesAllowed({"USER", "ADMIN"})
+    @GET @Path("/loyalty/quote") @RolesAllowed("USER")
     public Map<String, Object> quote(@QueryParam("subtotal") long subtotal) {
         Api.require(subtotal >= 0 && subtotal <= 1_000_000_000L, 400,
                 "INVALID_SUBTOTAL", "Tạm tính không hợp lệ");

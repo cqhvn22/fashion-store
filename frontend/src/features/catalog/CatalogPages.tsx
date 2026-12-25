@@ -1,3 +1,4 @@
+import { useAuthStore } from '../../stores/authStore';
 import { MessengerLink } from '../chat/Messenger';
 import { useActiveSeason, type ActiveSeason } from '../season/seasonHooks';
 import { SeasonCover } from '../season/SeasonComponents';
@@ -1356,6 +1357,7 @@ export function ProductDetailPage() {
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [flight, setFlight] = useState<CartFlight | null>(null);
 
+  const admin = useAuthStore(state => state.user?.role === 'ADMIN');
   const add = useCartStore((state) => state.add);
   const wishlistIds = useWishlistStore((state) => state.ids);
   const toggleWishlist = useWishlistStore((state) => state.toggle);
@@ -1710,6 +1712,7 @@ export function ProductDetailPage() {
             )}
           </div>
 
+          {!admin && <>
           {/* Quantity Selector */}
           <div className="flex items-center gap-4 my-4">
             <span className="text-xs font-bold uppercase tracking-wider text-ink">SỐ LƯỢNG</span>
@@ -1768,6 +1771,7 @@ export function ProductDetailPage() {
           </div>
 
           <MessengerLink productSlug={product.slug} />
+          </>}
           {/* LifeWear Commitments */}
           <div className="border-t border-[#eee] mt-6 pt-5 space-y-2.5 text-xs text-[#555]">
             <p className="flex items-center gap-2">

@@ -1,3 +1,4 @@
+import { useAuthStore } from '../stores/authStore';
 import { Heart } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -9,6 +10,7 @@ import { ProductQuickAdd } from './ProductQuickAdd';
 import { StarRating } from './ProductReviews';
 
 export function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {
+  const admin = useAuthStore(state => state.user?.role === 'ADMIN');
   const liked = useWishlistStore((state) => state.ids.includes(product.id));
   const toggle = useWishlistStore((state) => state.toggle);
   const [preview, setPreview] = useState(false);
@@ -122,6 +124,7 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
           )}
         </div>
 
+        {!admin && <>
         {/* Wishlist Heart Button */}
         <button
           aria-label={liked ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'}
@@ -152,6 +155,7 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
         <div className="product-actions absolute inset-x-0 bottom-0 z-10 p-2 grid grid-cols-2 gap-1 lg:[@media(hover:hover)]:opacity-0 lg:[@media(hover:hover)]:translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 focus-within:opacity-100 focus-within:translate-y-0 transition-all duration-200 ease-out">
           <ProductQuickAdd product={product} preferredColor={selectedColor} overlay />
         </div>
+        </>}
       </div>
 
       {/* Product Details */}

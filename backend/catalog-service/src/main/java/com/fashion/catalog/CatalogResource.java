@@ -43,6 +43,7 @@ public class CatalogResource {
 
     public record CategoryInput(String name, String slug, String description,
             String imageUrl, UUID parentId, Boolean isActive) {}
+    public record HeaderMenuInput(List<UUID> categoryIds, boolean automatic) {}
     public record FeaturedCategoriesInput(List<UUID> categoryIds) {}
     public record ImageInput(String url, String alt, Boolean isPrimary) {}
     public record VariantImageInput(String url, String alt, Boolean isPrimary) {}
@@ -53,12 +54,17 @@ public class CatalogResource {
             String brand, String status, Long originalPrice,
             List<ImageInput> images, List<VariantInput> variants) {}
 
+    private static final String CATEGORY_LIST = """
+            SELECT c.id,c.parent_id,c.name,c.slug,c.description,c.image_url,c.is_active,
+                   CASE WHEN m.category_ids IS NOT NULL
+                        THEN coalesce(array_position(m.category_ids,c.id),0) END AS menu_position
+            FROM categories c LEFT JOIN header_menu_settings m ON m.id
+            """;
+
     @GET @Path("/categories")
     public Map<String, Object> categories() {
         return Api.ok(readCache.get(PublicCatalogCache.CATEGORIES, () -> Sql.list(database,
-                "WITH RECURSIVE visible AS (SELECT id,parent_id,name,slug,description,image_url,is_active FROM categories WHERE parent_id IS NULL AND is_active=true "
-                + "UNION ALL SELECT c.id,c.parent_id,c.name,c.slug,c.description,c.image_url,c.is_active FROM categories c JOIN visible v ON c.parent_id=v.id WHERE c.is_active=true) "
-                + "SELECT id,parent_id,name,slug,description,image_url,is_active FROM visible ORDER BY name")));
+                CATEGORY_LIST + "WHERE c.id IN (" + VISIBLE_CATEGORY_IDS + ") ORDER BY c.name")));
     }
 
     @GET @Path("/categories/featured")
@@ -165,7 +171,29 @@ public class CatalogResource {
     @RolesAllowed("ADMIN")
     public Map<String, Object> adminCategories() {
         return Api.ok(Sql.list(database,
-                "SELECT id,parent_id,name,slug,description,image_url,is_active FROM categories ORDER BY name"));
+                CATEGORY_LIST + "ORDER BY c.name"));
+    }
+
+    @PUT @Path("/admin/categories/menu")
+    @RolesAllowed("ADMIN")
+    public Map<String, Object> saveHeaderMenu(HeaderMenuInput input) {
+        Api.require(input != null && input.categoryIds() != null
+                && (!input.automatic() || input.categoryIds().isEmpty())
+                && input.categoryIds().stream().noneMatch(java.util.Objects::isNull)
+                && input.categoryIds().stream().distinct().count() == input.categoryIds().size(),
+                400, "INVALID_MENU", "Danh sách danh mục không hợp lệ hoặc bị trùng");
+        String ids = String.join(",", input.categoryIds().stream().map(UUID::toString).toList());
+        int updated = Sql.update(database, """
+                UPDATE header_menu_settings SET category_ids =
+                    CASE WHEN ? THEN NULL ELSE string_to_array(?, ',')::uuid[] END
+                WHERE id AND NOT EXISTS (
+                    SELECT 1 FROM unnest(string_to_array(?, ',')::uuid[]) AS candidate(id)
+                    WHERE candidate.id NOT IN (%s)
+                )
+                """.formatted(VISIBLE_CATEGORY_IDS), input.automatic(), ids, ids);
+        Api.require(updated == 1, 400, "INVALID_MENU_CATEGORY", "Chỉ chọn được danh mục đang hiển thị");
+        readCache.invalidate(PublicCatalogCache.CATEGORIES);
+        return Api.ok(input.categoryIds());
     }
 
     @POST @Path("/admin/categories")
@@ -356,7 +384,7 @@ public class CatalogResource {
     }
 
     @GET @Path("/wishlist/ids")
-    @RolesAllowed({"USER", "ADMIN"})
+    @RolesAllowed("USER")
     public Map<String, Object> wishlistIds() {
         return Api.ok(Sql.list(database, "SELECT w.product_id FROM wishlist_items w JOIN products p "
                 + "ON p.id=w.product_id WHERE w.user_id=? AND p.status='ACTIVE' ORDER BY w.created_at DESC", userId())
@@ -364,7 +392,7 @@ public class CatalogResource {
     }
 
     @GET @Path("/wishlist")
-    @RolesAllowed({"USER", "ADMIN"})
+    @RolesAllowed("USER")
     public Map<String, Object> wishlist() {
         List<Map<String, Object>> rows = Sql.list(database,
                 "SELECT product_id FROM wishlist_items WHERE user_id=? ORDER BY created_at DESC", userId());
@@ -372,7 +400,7 @@ public class CatalogResource {
     }
 
     @POST @Path("/wishlist/{productId}")
-    @RolesAllowed({"USER", "ADMIN"})
+    @RolesAllowed("USER")
     public Map<String, Object> addWishlist(@PathParam("productId") UUID productId) {
         product(productId, false);
         Sql.update(database,
@@ -382,7 +410,7 @@ public class CatalogResource {
     }
 
     @DELETE @Path("/wishlist/{productId}")
-    @RolesAllowed({"USER", "ADMIN"})
+    @RolesAllowed("USER")
     public Map<String, Object> removeWishlist(@PathParam("productId") UUID productId) {
         Sql.update(database, "DELETE FROM wishlist_items WHERE user_id=? AND product_id=?",
                 userId(), productId);

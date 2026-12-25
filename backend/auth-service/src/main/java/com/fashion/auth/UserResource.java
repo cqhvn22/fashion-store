@@ -84,6 +84,7 @@ public class UserResource {
     }
 
     @GET @Path("/addresses")
+    @RolesAllowed("USER")
     public Map<String, Object> addresses() {
         return Api.ok(Sql.list(database,
                 "SELECT id,recipient_name,phone,province,district,ward,detail,is_default FROM addresses WHERE user_id=? ORDER BY is_default DESC,created_at",
@@ -91,6 +92,7 @@ public class UserResource {
     }
 
     @POST @Path("/addresses")
+    @RolesAllowed("USER")
     public Map<String, Object> add(Address request) {
         validate(request);
         UUID id = UUID.randomUUID();
@@ -99,6 +101,7 @@ public class UserResource {
     }
 
     @PUT @Path("/addresses/{id}")
+    @RolesAllowed("USER")
     public Map<String, Object> edit(@PathParam("id") UUID id, Address request) {
         validate(request);
         Api.require(address(id) != null, 404, "NOT_FOUND", "Không tìm thấy địa chỉ");
@@ -107,6 +110,7 @@ public class UserResource {
     }
 
     @DELETE @Path("/addresses/{id}")
+    @RolesAllowed("USER")
     public Map<String, Object> remove(@PathParam("id") UUID id) {
         try (Connection connection = database.getConnection()) {
             connection.setAutoCommit(false);

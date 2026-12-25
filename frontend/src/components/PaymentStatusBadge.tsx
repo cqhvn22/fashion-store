@@ -3,7 +3,8 @@ import type { Order } from '../types/models';
 export function PaymentStatusBadge({ order }: { order: Pick<Order, 'paymentMethod' | 'paymentStatus'> }) {
   if (order.paymentMethod !== 'PAYOS' && order.paymentStatus !== 'PAID') return null;
   const status = order.paymentStatus;
-  const label = status === 'PAID' ? 'Đã thanh toán'
+  const label = status === 'REFUNDED' ? 'Đã hoàn tiền'
+    : status === 'PAID' ? 'Đã thanh toán'
     : status === 'PENDING' ? 'Chờ thanh toán'
     : status === 'EXPIRED' ? 'Hết hạn thanh toán'
     : status === 'CANCELLED' ? 'Đã hủy thanh toán'

@@ -1,3 +1,10 @@
+import type { PageResponse } from '../types/models';
+
+export function localPage<T>(items: T[], page: number, size: number): PageResponse<T> {
+  return { content: items.slice((page - 1) * size, page * size), page, size,
+    totalElements: items.length, totalPages: Math.ceil(items.length / size), last: page * size >= items.length };
+}
+
 /**
  * Generates a clean, compact array of page numbers with ellipsis ('...').
  *

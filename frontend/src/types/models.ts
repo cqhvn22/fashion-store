@@ -102,6 +102,8 @@ export interface Product {
   updatedAt: string;
 }
 export interface Category {
+  /** null = automatic, 0 = hidden, positive = position in the header */
+  menuPosition?: number | null;
   id: string;
   name: string;
   slug: string;
@@ -172,7 +174,17 @@ export interface Order {
   totalAmount: number;
   paymentMethod: 'COD' | 'PAYOS' | 'MOCK_PAYMENT';
   earnedPoints?: number | null;
-  paymentStatus?: 'UNPAID' | 'PENDING' | 'PAID' | 'EXPIRED' | 'CANCELLED';
+  paymentStatus?: 'UNPAID' | 'PENDING' | 'PAID' | 'EXPIRED' | 'CANCELLED' | 'REFUNDED';
+  cancellation?: {
+    id: string;
+    status: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'REFUNDED';
+    requestedAt: string;
+    reviewedAt?: string | null;
+    refundedAt?: string | null;
+    lastFour?: string | null;
+    reason?: string | null;
+    reference?: string | null;
+  } | null;
   checkoutUrl?: string | null;
   status: OrderStatus;
   note?: string;

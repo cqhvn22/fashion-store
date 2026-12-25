@@ -1,15 +1,34 @@
 // @vitest-environment-options {"url":"http://192.168.1.82:3000/login"}
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { QrLogin } from '../features/auth/QrLogin';
 import { extractQrApprovalToken } from '../features/auth/QrScanPage';
-import { httpClient } from '../services/httpClient';
+import { clearTokens, httpClient } from '../services/httpClient';
+import { demoUsers } from '../mocks/catalog';
+import { useAuthStore } from '../stores/authStore';
 
 afterEach(() => {
   cleanup();
+  clearTokens();
+  useAuthStore.setState({ user: null });
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+it.each(['ADMIN', 'USER'])('điều hướng sau khi xác nhận QR theo quyền %s', async role => {
+  const user = demoUsers.find(item => item.role === role)!;
+  vi.spyOn(httpClient, 'post').mockResolvedValueOnce({
+    data: { data: { approvalToken: 'approve', claimToken: 'claim' } },
+  }).mockResolvedValueOnce({
+    data: { data: { status: 'approved', session: { user, accessToken: 'test', refreshToken: 'test' } } },
+  });
+  render(<MemoryRouter><Routes>
+    <Route path="/" element={<QrLogin returnTo="/checkout" />} />
+    <Route path="/admin" element={<p>Dashboard</p>} />
+    <Route path="/checkout" element={<p>Checkout</p>} />
+  </Routes></MemoryRouter>);
+  expect(await screen.findByText(role === 'ADMIN' ? 'Dashboard' : 'Checkout')).toBeInTheDocument();
 });
 
 it('shows a QR immediately, rotates after two minutes and stops on unmount', async () => {

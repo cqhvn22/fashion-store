@@ -1,3 +1,4 @@
+import { useAuthStore } from '../stores/authStore';
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
@@ -7,9 +8,10 @@ import { orderService } from '../services/orders';
 import { formatCurrency } from '../utils/format';
 
 export function PayosPaymentModal({ orderId, onClose }: { orderId: string; onClose: () => void }) {
+  const userId = useAuthStore(state => state.user?.id);
   const queryClient = useQueryClient();
   const { data, error, isPending, refetch } = useQuery({
-    queryKey: ['payment', orderId],
+    queryKey: ['payment', orderId, userId],
     queryFn: () => orderService.payment(orderId),
     refetchInterval: (query) => query.state.data?.paymentStatus === 'PENDING' ? 5000 : false,
     refetchOnWindowFocus: 'always',

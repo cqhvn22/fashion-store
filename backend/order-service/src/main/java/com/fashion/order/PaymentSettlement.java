@@ -67,7 +67,7 @@ public class PaymentSettlement {
                         UUID.randomUUID(), attemptId, digest,
                         webhookBody.path("data").path("reference").asText(null), serialized);
             }
-            if (!"PAID".equals(attempt.get("attemptStatus"))) {
+            if (!"PAID".equals(attempt.get("attemptStatus")) && !"REFUNDED".equals(attempt.get("paymentStatus"))) {
                 Sql.update(connection,
                         "UPDATE payment_attempts SET status='PAID',paid_at=now(),updated_at=now() WHERE id=?", attemptId);
                 Sql.update(connection,

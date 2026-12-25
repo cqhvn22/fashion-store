@@ -2,7 +2,7 @@ import { refreshShopping, shoppingScope, useShoppingSync } from '../services/sho
 import { AdminMessenger } from '../features/admin/AdminMessenger';
 import { AdminSeasons } from '../features/admin/AdminSeasons';
 import { SeasonPage } from '../features/season/SeasonComponents';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { MainLayout, AdminLayout } from '../components/layout';
 import { HomePage, CatalogPage, ProductDetailPage } from '../features/catalog/CatalogPages';
 import { LoginPage, RegisterPage, VerifyEmailPage, ForgotPasswordPage } from '../features/auth/AuthPages';
@@ -44,6 +44,11 @@ import { httpClient } from '../services/httpClient';
 import { useQuery } from '@tanstack/react-query';
 import type { User } from '../types/models';
 import { useEffect, useLayoutEffect } from 'react';
+function ShoppingRoutes() {
+  const admin = useAuthStore(state => state.user?.role === 'ADMIN');
+  return admin ? <Navigate to="/admin" replace /> : <Outlet />;
+}
+
 function ProtectedRoute({
   admin = false,
   children,
@@ -98,25 +103,6 @@ export function App() {
         <Route path="/products/:slug" element={<ProductDetailPage />} />
         <Route path="/search" element={<CatalogPage mode="search" />} />
         <Route path="/categories/:slug" element={<CatalogPage mode="category" />} />
-        <Route path="/cart" element={<CartPage />} />
-        <Route
-          path="/checkout"
-          element={
-            <ProtectedRoute>
-              <CheckoutPage key={location.search} />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/checkout/success/:orderId"
-          element={
-            <ProtectedRoute>
-              <SuccessPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route path="/payment/success" element={<ProtectedRoute><PaymentReturnPage /></ProtectedRoute>} />
-        <Route path="/payment/cancel" element={<ProtectedRoute><PaymentReturnPage cancelled /></ProtectedRoute>} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/login/qr" element={<QrApprovalPage />} />
         <Route path="/login/qr/scan" element={<QrScanPage />} />
@@ -132,31 +118,52 @@ export function App() {
             </ProtectedRoute>
           }
         />
-        <Route
-          path="/account/addresses"
-          element={
-            <ProtectedRoute>
-              <AddressesPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/account/orders"
-          element={
-            <ProtectedRoute>
-              <OrdersPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/account/orders/:orderId"
-          element={
-            <ProtectedRoute>
-              <OrderDetailPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route path="/wishlist" element={<WishlistPage />} />
+        <Route element={<ShoppingRoutes />}>
+          <Route path="/cart" element={<CartPage />} />
+          <Route
+            path="/checkout"
+            element={
+              <ProtectedRoute>
+                <CheckoutPage key={location.search} />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/checkout/success/:orderId"
+            element={
+              <ProtectedRoute>
+                <SuccessPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/payment/success" element={<ProtectedRoute><PaymentReturnPage /></ProtectedRoute>} />
+          <Route path="/payment/cancel" element={<ProtectedRoute><PaymentReturnPage cancelled /></ProtectedRoute>} />
+          <Route
+            path="/account/addresses"
+            element={
+              <ProtectedRoute>
+                <AddressesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/account/orders"
+            element={
+              <ProtectedRoute>
+                <OrdersPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/account/orders/:orderId"
+            element={
+              <ProtectedRoute>
+                <OrderDetailPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/wishlist" element={<WishlistPage />} />
+        </Route>
         <Route path="/ai-assistant" element={<ChatPage />} />
         <Route path="/about" element={<ContentPage name="about" />} />
         <Route path="/contact" element={<ContentPage name="contact" />} />

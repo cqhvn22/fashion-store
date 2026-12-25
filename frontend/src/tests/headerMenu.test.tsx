@@ -8,6 +8,34 @@ beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
 describe('menu danh mục', () => {
+  it('dùng thứ tự đã lưu cho cả hai menu và không hiện lại mục bị bỏ chọn', () => {
+    const client = new QueryClient();
+    client.setQueryData(['categories'], Array.from({ length: 7 }, (_, i) => ({
+      id: String(i), name: 'Mục ' + i, slug: 'muc-' + i, isActive: true, menuPosition: 6 - i,
+    })));
+    const { container } = render(
+      <MemoryRouter><QueryClientProvider client={client}><Header seasonal /></QueryClientProvider></MemoryRouter>,
+    );
+    const items = () => Array.from(container.querySelectorAll('#shop-navigation .nav-group a'), a => a.textContent);
+    expect(items()).toEqual(['Mục 5', 'Mục 4', 'Mục 3', 'Mục 2', 'Mục 1', 'Mục 0']);
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm' }));
+    expect(screen.getAllByRole('link', { name: 'Mục 0' })).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole('link', { name: 'Mục 0' })[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Mở menu' }));
+    expect(items()[0]).toBe('Mục 5');
+    expect(screen.queryByText('Mục 6')).toBeNull();
+    client.clear();
+  });
+
+  it('giữ liên kết tất cả sản phẩm khi menu được lưu trống', () => {
+    const client = new QueryClient();
+    client.setQueryData(['categories'], [{ id: 'a', name: 'Mục ẩn', slug: 'an', isActive: true, menuPosition: 0 }]);
+    render(<MemoryRouter><QueryClientProvider client={client}><Header /></QueryClientProvider></MemoryRouter>);
+    expect(screen.queryByText('Mục ẩn')).toBeNull();
+    expect(screen.getByRole('link', { name: 'TẤT CẢ SẢN PHẨM' })).toHaveAttribute('href', '/products');
+    client.clear();
+  });
+
   it('đóng menu desktop sau khi chọn danh mục con', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { container } = render(

@@ -6,6 +6,8 @@ import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.PATCH;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -22,9 +24,19 @@ public class AdminUserResource {
     @Inject DataSource database;
 
     @GET
-    public Map<String, Object> list() {
-        return Api.ok(Sql.list(database,
-                "SELECT id,email,full_name,phone,avatar_url,role,status,created_at FROM users ORDER BY created_at DESC LIMIT 500"));
+    public Map<String, Object> list(@DefaultValue("1") @QueryParam("page") int page,
+            @DefaultValue("") @QueryParam("q") String search) {
+        Api.require(page > 0, 400, "INVALID_PAGE", "Trang không hợp lệ");
+        String q = search.trim();
+        Api.require(q.length() <= 255, 400, "INVALID_SEARCH", "Từ khóa quá dài");
+        String filter = """
+             FROM users WHERE strpos(lower(full_name),lower(?))>0
+                OR strpos(lower(email),lower(?))>0 OR strpos(coalesce(phone,''),?)>0
+            """;
+        int size = 20;
+        long total = ((Number) Sql.one(database, "SELECT count(*) AS total " + filter, q,q,q).get("total")).longValue();
+        return Api.page(Sql.list(database, "SELECT id,email,full_name,phone,role,status,created_at " + filter
+                + " ORDER BY created_at DESC,id LIMIT ? OFFSET ?", q,q,q,size,(page-1L)*size), page,size,total);
     }
 
     public record StatusInput(String status) {}

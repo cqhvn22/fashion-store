@@ -1,5 +1,6 @@
 import { seedOrders } from '../mocks/catalog';
-import type { Address, CartItem, Order, OrderStatus } from '../types/models';
+import { localPage } from '../utils/pagination';
+import type { Address, CartItem, Order, OrderStatus, PageResponse } from '../types/models';
 import { endpoints } from './endpoints';
 import { httpClient, useDbOrders } from './httpClient';
 import { getMockProducts, saveMockProducts } from './catalog';
@@ -84,7 +85,56 @@ export async function syncMockOrdersFromDevServer(): Promise<void> {
   }
 }
 
+export type RefundRecipient = { bank: string; accountNumber: string; holder: string };
+export type CancellationDecision =
+  | { action: 'APPROVED' }
+  | { action: 'REJECTED'; reason: string }
+  | { action: 'REFUNDED'; reference: string };
+type RefundDetails = RefundRecipient & {
+  providerOrderCode: number; amount: number; paidAt: string; canRefund: boolean;
+};
+
+async function mockOrder(id: string) {
+  await syncMockOrdersFromDevServer();
+  const order = getMockOrders().find(item => item.id === id);
+  if (!order) throw new Error('Không tìm thấy đơn hàng.');
+  return order;
+}
+
+type OrderSummary = Pick<Order, 'id' | 'orderCode' | 'status' | 'paymentStatus' | 'paymentMethod' | 'totalAmount' | 'createdAt'> & {
+  cancellationStatus?: NonNullable<Order['cancellation']>['status'] | null;
+};
+
 export const orderService = {
+  async adminPage(page: number, q: string, status: string, signal?: AbortSignal): Promise<PageResponse<OrderSummary>> {
+    if (!useDbOrders) {
+      const rows = (await this.list()).map(order => ({ ...order, cancellationStatus: order.cancellation?.status }))
+        .filter(item => item.orderCode.toLowerCase().includes(q.toLowerCase())
+          && (!status || status === item.status || status === item.cancellationStatus));
+      const priority = (item: OrderSummary) => Number(['REQUESTED', 'APPROVED'].includes(item.cancellationStatus ?? ''));
+      return localPage(rows.sort((a, b) => priority(b) - priority(a)), page, 20);
+    }
+    const { data } = await httpClient.get<{ data: PageResponse<OrderSummary> }>(endpoints.admin.orders, {
+      params: { page, q, status }, signal,
+    });
+    return data.data;
+  },
+  async requestCancellation(id: string, recipient: RefundRecipient) {
+    const { data } = await httpClient.post<{data: Order}>(`${endpoints.orders}/${id}/cancellations`, recipient);
+    return data.data;
+  },
+  async refundDetails(id: string, requestId: string) {
+    const { data } = await httpClient.get<{data: RefundDetails}>(
+      `${endpoints.admin.orders}/${id}/cancellations/${requestId}`,
+    );
+    return data.data;
+  },
+  async reviewCancellation(id: string, requestId: string, decision: CancellationDecision) {
+    const { data } = await httpClient.patch<{data: Order}>(
+      `${endpoints.admin.orders}/${id}/cancellations/${requestId}`, decision,
+    );
+    return data.data;
+  },
   async payment(id: string): Promise<PaymentDetails> {
     const { data } = await httpClient.get<{ data: PaymentDetails }>(`${endpoints.orders}/${id}/payment`);
     return data.data;
@@ -94,7 +144,10 @@ export const orderService = {
     return data.data;
   },
   async cancel(id: string): Promise<Order> {
-    if (!useDbOrders) return this.updateStatus(id, 'CANCELLED');
+    if (!useDbOrders) {
+      await this.byId(id);
+      return this.updateStatus(id, 'CANCELLED');
+    }
     const { data } = await httpClient.patch<{ data: Order }>(`${endpoints.orders}/${id}/cancel`);
     return data.data;
   },
@@ -105,22 +158,23 @@ export const orderService = {
         .filter((order) => !userId || order.userId === userId)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     }
-    const { data } = await httpClient.get<{ data: Order[] }>(
-      userId ? endpoints.myOrders : endpoints.admin.orders,
-    );
+    if (!userId) throw new Error('Danh sách quản trị cần phân trang.');
+    const { data } = await httpClient.get<{ data: Order[] }>(endpoints.myOrders);
     return data.data;
   },
   async byId(id: string): Promise<Order> {
-    if (!useDbOrders) {
-      await syncMockOrdersFromDevServer();
-      const order = getMockOrders().find((item) => item.id === id);
-      if (!order) throw new Error('Không tìm thấy đơn hàng.');
-      return order;
-    }
-    const { data } = await httpClient.get<{ data: Order }>(
-      useAuthStore.getState().user?.role === 'ADMIN'
-        ? `${endpoints.admin.orders}/${id}` : `${endpoints.orders}/${id}`,
-    );
+    const user = useAuthStore.getState().user;
+    if (!user || user.role !== 'USER') throw new Error('Không tìm thấy đơn hàng.');
+    const order = useDbOrders
+      ? (await httpClient.get<{ data: Order }>(`${endpoints.orders}/${id}`)).data.data
+      : await mockOrder(id);
+    if (order.userId !== user.id) throw new Error('Không tìm thấy đơn hàng.');
+    return order;
+  },
+  async adminById(id: string): Promise<Order> {
+    if (useAuthStore.getState().user?.role !== 'ADMIN') throw new Error('Không có quyền quản trị.');
+    if (!useDbOrders) return mockOrder(id);
+    const { data } = await httpClient.get<{ data: Order }>(`${endpoints.admin.orders}/${id}`);
     return data.data;
   },
   async create(input: {
@@ -132,6 +186,7 @@ export const orderService = {
     fromCart?: boolean;
     paymentMethod?: 'COD' | 'PAYOS';
   }): Promise<Order> {
+    if (useAuthStore.getState().user?.role === 'ADMIN') throw new Error('Tài khoản quản trị không thể đặt hàng.');
     if (useDbOrders) {
       const { data } = await httpClient.post<{ data: Order }>(endpoints.orders, {
         items: input.items.map((item) => ({ variantId: item.variantId, quantity: item.quantity,
@@ -259,7 +314,7 @@ export const orderService = {
       );
       return data.data;
     }
-    const order = await this.byId(id);
+    const order = await mockOrder(id);
     const transitions: Record<OrderStatus, OrderStatus[]> = {
       PENDING: ['CONFIRMED', 'CANCELLED'],
       CONFIRMED: ['PROCESSING', 'CANCELLED'],

@@ -46,7 +46,7 @@ public class OrderResource {
     public record StatusChange(String status) {}
 
     @POST @Path("/orders")
-    @RolesAllowed({"USER", "ADMIN"})
+    @RolesAllowed("USER")
     public Map<String, Object> create(@HeaderParam("Idempotency-Key") String idempotencyKey,
             Checkout request) {
         Api.require(idempotencyKey != null && !idempotencyKey.isBlank() && idempotencyKey.length() <= 120,
@@ -197,7 +197,7 @@ public class OrderResource {
     }
 
     @GET @Path("/orders/my")
-    @RolesAllowed({"USER", "ADMIN"})
+    @RolesAllowed("USER")
     public Map<String, Object> mine() {
         List<Map<String, Object>> ids = Sql.list(database,
                 "SELECT id FROM orders WHERE user_id=? ORDER BY created_at DESC", userId());
@@ -205,13 +205,13 @@ public class OrderResource {
     }
 
     @GET @Path("/orders/{id}")
-    @RolesAllowed({"USER", "ADMIN"})
+    @RolesAllowed("USER")
     public Map<String, Object> one(@PathParam("id") UUID id) {
         return Api.ok(order(id, false));
     }
 
     @GET @Path("/orders/{id}/payment")
-    @RolesAllowed({"USER", "ADMIN"})
+    @RolesAllowed("USER")
     public Map<String, Object> payment(@PathParam("id") UUID id) {
         Map<String, Object> order = order(id, false);
         Map<String, Object> attempt = Sql.one(database,
@@ -245,7 +245,7 @@ public class OrderResource {
     }
 
     @PATCH @Path("/orders/{id}/cancel")
-    @RolesAllowed({"USER", "ADMIN"})
+    @RolesAllowed("USER")
     public Map<String, Object> cancel(@PathParam("id") UUID id) {
         Map<String, Object> current = order(id, false);
         Api.require(List.of("PENDING", "CONFIRMED").contains(current.get("status"))
@@ -259,10 +259,31 @@ public class OrderResource {
 
     @GET @Path("/admin/orders")
     @RolesAllowed("ADMIN")
-    public Map<String, Object> adminOrders() {
-        List<Map<String, Object>> ids = Sql.list(database,
-                "SELECT id FROM orders ORDER BY created_at DESC LIMIT 500");
-        return Api.ok(ids.stream().map(row -> order((UUID) row.get("id"), true)).toList());
+    public Map<String, Object> adminOrders(@DefaultValue("1") @QueryParam("page") int page,
+            @DefaultValue("") @QueryParam("q") String search,
+            @DefaultValue("") @QueryParam("status") String status) {
+        Api.require(page > 0 && search.length() <= 100 && status.length() <= 32,
+                400, "INVALID_FILTER", "Bộ lọc không hợp lệ");
+        int size = 20;
+        String q = search.trim();
+        String filter = """
+             FROM orders o
+             LEFT JOIN LATERAL (
+                 SELECT status FROM order_cancellations WHERE order_id=o.id
+                 ORDER BY requested_at DESC,id DESC LIMIT 1
+             ) r ON true
+             WHERE strpos(lower(o.order_code),lower(?))>0 AND (?='' OR o.status=? OR r.status=?)
+            """;
+        long total = ((Number) Sql.one(database, "SELECT count(*) AS total " + filter,
+                q,status,status,status).get("total")).longValue();
+        var rows = Sql.list(database, """
+            SELECT o.id,o.order_code,o.created_at,o.status,o.payment_method,o.payment_status,
+                   o.total_amount,r.status AS cancellation_status
+            """ + filter + """
+             ORDER BY CASE WHEN r.status IN ('REQUESTED','APPROVED') THEN 0 ELSE 1 END,
+                      o.created_at DESC,o.id DESC LIMIT ? OFFSET ?
+            """, q,status,status,status,size,(page-1L)*size);
+        return Api.page(rows,page,size,total);
     }
 
     @GET @Path("/admin/orders/{id}")
@@ -361,6 +382,8 @@ public class OrderResource {
                     "SELECT id,user_id,status,payment_status,payment_method,checkout_id FROM orders WHERE id=? FOR UPDATE", id);
             Api.require(current != null, 404, "NOT_FOUND", "Không tìm thấy đơn hàng");
             if (!admin) Api.require(userId().equals(current.get("userId")), 403, "FORBIDDEN", "Không có quyền");
+            Api.require(Sql.one(connection,"SELECT id FROM order_cancellations WHERE order_id=? AND status='REQUESTED'",id)==null,
+                    409,"CANCELLATION_PENDING","Cần xử lý yêu cầu hủy trước khi chuyển trạng thái đơn");
             String previous = (String) current.get("status");
             boolean valid = switch (previous) {
                 case "PENDING" -> List.of("CONFIRMED", "CANCELLED").contains(next);
@@ -402,15 +425,20 @@ public class OrderResource {
     }
 
     Map<String, Object> order(UUID id, boolean admin) {
+        // Restrict the result before loading personal data or payment details.
+        Object[] params = admin ? new Object[]{id} : new Object[]{id, userId()};
         Map<String, Object> row = Sql.one(database,
                 "SELECT id,order_code,user_id,checkout_id,status,payment_method,payment_status,shipping_address::text AS shipping_address,subtotal,shipping_fee,discount_amount,total_amount,note,tier_promotion_id,created_at,updated_at,"
-                + "(SELECT points FROM loyalty_points WHERE order_id=orders.id) AS earned_points "
-                + "FROM orders WHERE id=?",
-                id);
+                + "(SELECT points FROM loyalty_points WHERE order_id=orders.id) AS earned_points, "
+                + "(SELECT json_build_object('id',r.id,'status',r.status,'requestedAt',r.requested_at,"
+                + "'reviewedAt',r.reviewed_at,'reason',r.rejection_reason,'refundedAt',r.refunded_at,"
+                + "'reference',r.refund_reference,'lastFour',right(r.account_number,4))::text "
+                + "FROM order_cancellations r WHERE r.order_id=orders.id ORDER BY requested_at DESC LIMIT 1) AS cancellation "
+                + "FROM orders WHERE id=?" + (admin ? "" : " AND user_id=?"), params);
         Api.require(row != null, 404, "NOT_FOUND", "Không tìm thấy đơn hàng");
-        if (!admin) Api.require(userId().equals(row.get("userId")), 403, "FORBIDDEN", "Không có quyền xem đơn");
         try {
             row.put("shippingAddress", json.readTree((String) row.get("shippingAddress")));
+            if (row.get("cancellation") != null) row.put("cancellation", json.readTree((String) row.get("cancellation")));
         } catch (java.io.IOException error) {
             throw new IllegalStateException("Invalid stored address", error);
         }

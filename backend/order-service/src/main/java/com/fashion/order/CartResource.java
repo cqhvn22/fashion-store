@@ -13,7 +13,7 @@ import javax.sql.DataSource;
 import org.eclipse.microprofile.jwt.JsonWebToken;
 
 @Path("/api/v1/cart/items")
-@RolesAllowed({"USER", "ADMIN"})
+@RolesAllowed("USER")
 @Consumes(MediaType.APPLICATION_JSON)
 @Produces(MediaType.APPLICATION_JSON)
 public class CartResource {

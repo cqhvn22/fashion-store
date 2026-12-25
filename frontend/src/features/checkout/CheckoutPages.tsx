@@ -7,7 +7,7 @@ import { Banknote, CheckCircle2, Minus, QrCode, Plus, Trash2 } from 'lucide-reac
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { EmptyState, PageHeading } from '../../components/common';
+import { EmptyState, ErrorState, PageHeading } from '../../components/common';
 import { checkoutSchema, DeliveryFields, type AddressType, type CheckoutValues } from './DeliveryFields';
 import { AddressDialog, SavedAddressCard, typeKey, type AddressModal } from './SavedAddressCard';
 import { orderService, paymentMethodLabel, shippingFeeFor } from '../../services/orders';
@@ -544,14 +544,17 @@ export function CheckoutPage() {
   );
 }
 export function SuccessPage() {
+  const userId = useAuthStore(state => state.user?.id);
   const { orderId } = useParams();
   const { state } = useLocation();
   const [showPayment, setShowPayment] = useState(state?.showPayment === true);
-  const { data: order } = useQuery({
-    queryKey: ['order', orderId],
+  const { data: order, error } = useQuery({
+    queryKey: ['order', orderId, userId],
     queryFn: () => orderService.byId(orderId!),
     enabled: !!orderId,
   });
+  if (error) return <div className="container-shell py-16"><ErrorState error={error} /></div>;
+  if (!order) return <p className="container-shell py-16">Đang tải đơn hàng…</p>;
   return (
     <div className="container-shell py-16">
       {orderId && showPayment && (
@@ -590,10 +593,11 @@ export function SuccessPage() {
 }
 
 export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }) {
+  const userId = useAuthStore(state => state.user?.id);
   const [params] = useSearchParams();
   const orderId = params.get('orderId');
   const { data: order, error, isPending, refetch } = useQuery({
-    queryKey: ['order', orderId],
+    queryKey: ['order', orderId, userId],
     queryFn: () => orderService.byId(orderId!),
     enabled: !!orderId && useDbOrders,
     refetchInterval: (query) => query.state.data?.paymentStatus === 'PENDING' ? 4000 : false,
@@ -604,14 +608,17 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
     <div className="mx-auto max-w-xl bg-white p-8 text-center md:p-12">
       <CheckCircle2 size={52} className={`mx-auto mb-5 ${paid ? 'text-emerald-600' : 'text-slate-400'}`} />
       <h1 className="text-2xl font-bold">
-        {paid ? 'Đã nhận thanh toán' : cancelled ? 'Bạn đã rời trang thanh toán' : 'Đang kiểm tra thanh toán'}
+        {order?.paymentStatus === 'REFUNDED' ? 'Đã hoàn tiền' : order?.status === 'CANCELLED' ? 'Đơn hàng đã hủy' :
+          paid ? 'Đã nhận thanh toán' : cancelled ? 'Bạn đã rời trang thanh toán' : 'Đang kiểm tra thanh toán'}
       </h1>
       {!orderId || !useDbOrders ? <p className="mt-3 text-slate-600">Không tìm thấy mã đơn hàng để kiểm tra. Bạn có thể xem trạng thái trong tài khoản.</p> :
         error ? <p className="mt-3 text-red-700">Chưa tải được trạng thái đơn hàng. Vui lòng thử lại.</p> :
         isPending ? <p className="mt-3 text-slate-600">Đang tải thông tin đơn hàng…</p> :
         <div className="mt-5 space-y-2 text-sm text-slate-600">
           <p>Đơn hàng <strong className="text-ink">{order?.orderCode}</strong> · {formatCurrency(order?.totalAmount ?? 0)}</p>
-          <p>{paid ? 'Cửa hàng đã xác nhận khoản thanh toán của bạn.' :
+          <p>{order?.cancellation?.status === 'APPROVED' ? 'Cửa hàng đang xử lý hoàn tiền.' :
+            order?.paymentStatus === 'REFUNDED' ? 'Vui lòng kiểm tra tài khoản nhận tiền.' :
+            paid ? 'Cửa hàng đã xác nhận khoản thanh toán của bạn.' :
             order?.status === 'CANCELLED' ? 'Đơn hàng đã bị hủy.' :
             cancelled ? 'Đơn hàng chưa được thanh toán. Bạn có thể xem lại đơn hàng để tiếp tục hoặc hủy.' :
             'Đơn hàng chưa được xác nhận thanh toán. Trang sẽ tự kiểm tra lại trạng thái.'}</p>

@@ -89,19 +89,29 @@ public class EmailCampaignResource {
         }
     }
 
+    @GET @Path("/campaigns/{id}")
+    public Map<String, Object> content(@PathParam("id") UUID id) throws java.io.IOException {
+        var row = Sql.one(database, "SELECT content::text AS content FROM email_campaigns WHERE id=?", id);
+        Api.require(row != null, 404, "NOT_FOUND", "Không tìm thấy chiến dịch");
+        return Api.ok(json.readValue((String) row.get("content"), Content.class));
+    }
+
     @GET @Path("/campaigns")
-    public Map<String, Object> campaigns() {
-        return Api.ok(Sql.list(database, """
+    public Map<String, Object> campaigns(@DefaultValue("1") @QueryParam("page") int page) {
+        Api.require(page > 0, 400, "INVALID_PAGE", "Trang không hợp lệ");
+        int size = 10;
+        long total = ((Number) Sql.one(database, "SELECT count(*) AS total FROM email_campaigns").get("total")).longValue();
+        return Api.page(Sql.list(database, """
             SELECT c.id,c.subject,c.created_at,count(r.id) AS total,
                 count(*) FILTER (WHERE r.status IN ('QUEUED','SENDING')) AS pending,
                 count(*) FILTER (WHERE r.status='ACCEPTED') AS accepted,
                 count(*) FILTER (WHERE r.status='FAILED') AS failed,
                 count(*) FILTER (WHERE r.status='SKIPPED') AS skipped,
                 max(r.last_error) FILTER (WHERE r.status='FAILED') AS last_error
-            FROM (SELECT id,subject,created_at FROM email_campaigns ORDER BY created_at DESC LIMIT 30) c
+            FROM (SELECT id,subject,created_at FROM email_campaigns ORDER BY created_at DESC,id LIMIT ? OFFSET ?) c
             LEFT JOIN email_campaign_recipients r ON r.campaign_id=c.id
-            GROUP BY c.id,c.subject,c.created_at ORDER BY c.created_at DESC,id
-            """));
+            GROUP BY c.id,c.subject,c.created_at ORDER BY c.created_at DESC,c.id
+            """,size,(page-1L)*size), page,size,total);
     }
 
     private void validateGroup(String group) {

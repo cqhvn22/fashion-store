@@ -38,14 +38,14 @@ import {
   X,
 } from 'lucide-react';
 import { categoryService, productService } from '../services/catalog';
-import { httpClient, useDbAuth } from '../services/httpClient';
+import { httpClient, useDbAuth, useDbCatalog } from '../services/httpClient';
 import { categories as seedCategories, seedProducts } from '../mocks/catalog';
 import { atinoCategories } from '../data/atinoCatalog';
 import { useAuthStore } from '../stores/authStore';
 import { useCartStore } from '../stores/cartStore';
 import { useWishlistStore } from '../stores/wishlistStore';
 import { ChatWidget } from '../features/chat/ChatWidget';
-import type { Category } from '../types/models';
+import { headerMenu } from '../utils/headerMenu';
 import { NotificationBell } from './NotificationBell';
 import { NotificationToast } from './NotificationToast';
 import { ProductSearchBox } from './ProductSearchBox';
@@ -98,10 +98,10 @@ export function Header({ seasonal = false }: { seasonal?: boolean }) {
     }
   };
 
-  const { data: categories = seedCategories } = useQuery({
+  const { data: categories = [] } = useQuery({
     queryKey: ['categories'],
     queryFn: categoryService.list,
-    placeholderData: seedCategories,
+    placeholderData: useDbCatalog ? undefined : seedCategories,
     staleTime: PUBLIC_METADATA_STALE_MS,
     gcTime: PUBLIC_METADATA_GC_MS,
   });
@@ -244,17 +244,12 @@ export function Header({ seasonal = false }: { seasonal?: boolean }) {
 
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
+  const admin = user?.role === 'ADMIN';
   const count = useCartStore((state) => state.items.length);
   const wishlistCount = useWishlistStore((state) => state.ids.length);
 
-  const roots = categories.filter((item) => item.isActive && !item.parentId);
-  const women = roots.find((item) => item.name.toLocaleLowerCase('vi').includes('nữ'));
-  const men = roots.find((item) => item.name.toLocaleLowerCase('vi').includes('nam'));
-  const rootNavItems = [
-    women,
-    men,
-    ...roots.filter((item) => item.id !== women?.id && item.id !== men?.id),
-  ].filter((item): item is Category => !!item);
+  const rootNavItems = useMemo(() => headerMenu(categories), [categories]);
+  const overflowItems = rootNavItems.slice(5);
 
   const closeMenus = () => {
     clearHoverTimeout();
@@ -337,13 +332,13 @@ export function Header({ seasonal = false }: { seasonal?: boolean }) {
               open
                 ? 'fixed inset-x-0 top-[78px] sm:top-[84px] bottom-0 bg-white z-50 overflow-y-auto p-4 pb-24 flex flex-col gap-2 shadow-2xl border-t border-slate-200'
                 : 'hidden'
-            } lg:flex lg:static lg:bg-transparent lg:border-none lg:shadow-none lg:p-0 lg:flex-row lg:items-center lg:gap-0.5 xl:gap-1.5`}
+            } lg:flex lg:static lg:bg-transparent lg:border-none lg:shadow-none lg:p-0 lg:flex-row lg:min-w-0 lg:flex-wrap lg:items-center lg:gap-0.5 xl:gap-1.5`}
           >
             {/* Mobile Search Box */}
             {open && <ProductSearchBox mobile transparent={false} onNavigate={closeMenus} />}
 
             {/* Department Categories with Mega-Menu (Uniqlo Style) */}
-            {rootNavItems.map((item) => {
+            {rootNavItems.map((item, index) => {
               const label = item.name;
               const children = categories.filter(
                 (child) => child.parentId === item.id && child.isActive,
@@ -352,7 +347,7 @@ export function Header({ seasonal = false }: { seasonal?: boolean }) {
               return (
                 <div
                   key={item.id}
-                  className="nav-group group"
+                  className={`nav-group group min-w-0 [overflow-wrap:anywhere] ${index >= 5 ? 'lg:hidden' : ''}`}
                   onMouseEnter={() => handleCategoryHover(item.id)}
                   onMouseLeave={() => handleCategoryHover(null, 300)}
                   onFocus={() => handleCategoryHover(item.id)}
@@ -519,6 +514,34 @@ export function Header({ seasonal = false }: { seasonal?: boolean }) {
               );
             })}
 
+            {overflowItems.length > 0 && (
+              <div className="relative hidden lg:block"
+                onBlur={event => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) handleCategoryHover(null);
+                }}
+                onKeyDown={event => {
+                  if (event.key === 'Escape') {
+                    handleCategoryHover(null);
+                    event.currentTarget.querySelector('button')?.focus();
+                  }
+                }}>
+                <button type="button" className="header-nav-link gap-1" aria-expanded={hoveredCategory === 'more'}
+                  onClick={() => handleCategoryHover(hoveredCategory === 'more' ? null : 'more')}>
+                  Thêm <ChevronDown size={14} />
+                </button>
+                {hoveredCategory === 'more' && (
+                  <div className="absolute right-0 top-full z-50 mt-1 max-h-[60vh] w-60 overflow-auto border border-slate-200 bg-white p-1 text-ink shadow-lg">
+                    {overflowItems.map(item => (
+                      <NavLink key={item.id} to={`/categories/${item.slug}`} onClick={closeMenus}
+                        className="block px-3 py-2 text-sm font-medium hover:bg-slate-100 [overflow-wrap:anywhere]">
+                        {item.name}
+                      </NavLink>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Tất cả sản phẩm Link */}
             <NavLink
               className={({ isActive }) =>
@@ -626,16 +649,18 @@ export function Header({ seasonal = false }: { seasonal?: boolean }) {
           <NotificationBell />
 
           {/* Wishlist */}
-          <Link
-            aria-label="Yêu thích"
-            title="Danh sách yêu thích"
-            to="/wishlist"
-            onClick={closeMenus}
-            className={`header-icon-button ${isTransparent ? 'text-white hover:bg-white/15' : 'text-ink'}`}
-          >
-            <Heart size={20} strokeWidth={1.8} />
-            {wishlistCount > 0 && <span className="cart-count">{wishlistCount}</span>}
-          </Link>
+          {!admin && (
+            <Link
+              aria-label="Yêu thích"
+              title="Danh sách yêu thích"
+              to="/wishlist"
+              onClick={closeMenus}
+              className={`header-icon-button ${isTransparent ? 'text-white hover:bg-white/15' : 'text-ink'}`}
+            >
+              <Heart size={20} strokeWidth={1.8} />
+              {wishlistCount > 0 && <span className="cart-count">{wishlistCount}</span>}
+            </Link>
+          )}
 
           {/* Member / User Account */}
           <div ref={userMenuRef} className="relative">
@@ -667,20 +692,22 @@ export function Header({ seasonal = false }: { seasonal?: boolean }) {
                     >
                       Thông tin tài khoản
                     </Link>
-                    <Link
-                      to="/account/orders"
-                      onClick={closeMenus}
-                      className="block py-1.5 text-xs font-bold uppercase hover:text-brand"
-                    >
-                      Đơn hàng của tôi
-                    </Link>
-                    <Link
-                      to="/account/addresses"
-                      onClick={closeMenus}
-                      className="block py-1.5 text-xs font-bold uppercase hover:text-brand"
-                    >
-                      Sổ địa chỉ
-                    </Link>
+                    {!admin && <>
+                      <Link
+                        to="/account/orders"
+                        onClick={closeMenus}
+                        className="block py-1.5 text-xs font-bold uppercase hover:text-brand"
+                      >
+                        Đơn hàng của tôi
+                      </Link>
+                      <Link
+                        to="/account/addresses"
+                        onClick={closeMenus}
+                        className="block py-1.5 text-xs font-bold uppercase hover:text-brand"
+                      >
+                        Sổ địa chỉ
+                      </Link>
+                    </>}
                     {useDbAuth && (
                       <Link
                         to="/login/qr/scan"
@@ -748,21 +775,23 @@ export function Header({ seasonal = false }: { seasonal?: boolean }) {
           </div>
 
           {/* Cart Bag */}
-          <Link
-            aria-label="Giỏ hàng"
-            to="/cart"
-            onClick={closeMenus}
-            data-cart-target
-            className={`header-icon-button ${isTransparent ? 'text-white hover:bg-white/15' : 'text-ink'}`}
-          >
-            <ShoppingBag
-              key={count}
-              size={20}
-              strokeWidth={1.8}
-              className={count ? 'cart-pop' : ''}
-            />
-            {count > 0 && <span className="cart-count">{count}</span>}
-          </Link>
+          {!admin && (
+            <Link
+              aria-label="Giỏ hàng"
+              to="/cart"
+              onClick={closeMenus}
+              data-cart-target
+              className={`header-icon-button ${isTransparent ? 'text-white hover:bg-white/15' : 'text-ink'}`}
+            >
+              <ShoppingBag
+                key={count}
+                size={20}
+                strokeWidth={1.8}
+                className={count ? 'cart-pop' : ''}
+              />
+              {count > 0 && <span className="cart-count">{count}</span>}
+            </Link>
+          )}
         </div>
       </div>
     </header>
@@ -770,12 +799,13 @@ export function Header({ seasonal = false }: { seasonal?: boolean }) {
 }
 
 export function Footer() {
+  const admin = useAuthStore(state => state.user?.role === 'ADMIN');
   const [subscription, setSubscription] = useState<{ error: boolean; text: string }>();
   const [subscribing, setSubscribing] = useState(false);
   return (
     <footer className="store-footer bg-[#f8f8f8] text-ink border-t border-[#e5e5e5] mt-20">
       {/* Newsletter Strip */}
-      <div className="newsletter-strip bg-ink text-white py-8 border-b border-white/10">
+      {!admin && <div className="newsletter-strip bg-ink text-white py-8 border-b border-white/10">
         <div className="container-shell flex flex-col md:flex-row items-center justify-between gap-6">
           <div>
             <h3 className="text-lg md:text-xl font-black uppercase tracking-tight">
@@ -813,7 +843,7 @@ export function Footer() {
             </p>}
           </form>
         </div>
-      </div>
+      </div>}
 
       {/* Main Footer Links Columns */}
       <div className="container-shell grid grid-cols-2 md:grid-cols-4 gap-8 py-14 text-xs">
@@ -875,7 +905,7 @@ export function Footer() {
 
         <div>
           <h4 className="font-extrabold uppercase tracking-wider text-ink mb-4 pb-1 border-b border-[#ddd]">
-            TÀI KHOẢN & HỘI VIÊN
+            {admin ? 'QUẢN TRỊ' : 'TÀI KHOẢN & HỘI VIÊN'}
           </h4>
           <ul className="space-y-2.5 text-[#555]">
             <li>
@@ -883,21 +913,25 @@ export function Footer() {
                 Thông tin tài khoản
               </Link>
             </li>
-            <li>
-              <Link to="/account/orders" className="hover:text-brand transition-colors">
-                Lịch sử đơn hàng
-              </Link>
-            </li>
-            <li>
-              <Link to="/wishlist" className="hover:text-brand transition-colors">
-                Danh sách yêu thích
-              </Link>
-            </li>
-            <li>
-              <Link to="/account/addresses" className="hover:text-brand transition-colors">
-                Sổ địa chỉ
-              </Link>
-            </li>
+            {admin ? (
+              <li><Link to="/admin" className="hover:text-brand">Bảng điều khiển</Link></li>
+            ) : <>
+              <li>
+                <Link to="/account/orders" className="hover:text-brand transition-colors">
+                  Lịch sử đơn hàng
+                </Link>
+              </li>
+              <li>
+                <Link to="/wishlist" className="hover:text-brand transition-colors">
+                  Danh sách yêu thích
+                </Link>
+              </li>
+              <li>
+                <Link to="/account/addresses" className="hover:text-brand transition-colors">
+                  Sổ địa chỉ
+                </Link>
+              </li>
+            </>}
           </ul>
         </div>
 

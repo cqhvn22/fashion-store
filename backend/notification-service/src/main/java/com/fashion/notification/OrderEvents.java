@@ -45,7 +45,9 @@ public class OrderEvents {
             UUID eventId = UUID.fromString(data.path("eventId").asText());
             UUID userId = UUID.fromString(data.path("userId").asText());
             UUID orderId = UUID.fromString(data.path("orderId").asText());
-            List<UUID> adminIds = "fashion.order.created.v1".equals(type) ? activeAdmins() : List.of();
+            String cancellation = data.path("cancellationStatus").asText("");
+            boolean requested = "REQUESTED".equals(cancellation);
+            List<UUID> adminIds = requested || "fashion.order.created.v1".equals(type) ? activeAdmins() : List.of();
             try (Connection connection = database.getConnection()) {
                 connection.setAutoCommit(false);
                 int inserted = Sql.update(connection,
@@ -63,6 +65,14 @@ public class OrderEvents {
                         case "fashion.payment.paid.v1" -> "Thanh toán đơn hàng đã được xác nhận.";
                         default -> "Đơn hàng của bạn đã chuyển sang trạng thái " + statusName(data.path("status").asText()) + ".";
                     };
+                    String code = "Đơn " + data.path("orderCode").asText();
+                    body = switch (cancellation) {
+                        case "REQUESTED" -> code + " đang chờ cửa hàng duyệt yêu cầu hủy.";
+                        case "REJECTED" -> code + " không được duyệt hủy. Xem lý do trong chi tiết đơn.";
+                        case "APPROVED" -> code + " đã hủy. Cửa hàng đang xử lý hoàn tiền.";
+                        case "REFUNDED" -> code + " đã được cửa hàng xác nhận hoàn tiền. Vui lòng kiểm tra tài khoản.";
+                        default -> body;
+                    };
                     Sql.update(connection,
                             "INSERT INTO notifications(id,event_id,recipient_user_id,order_id,channel,destination,subject,body,status,sent_at,payment_reminder_until) VALUES (?,?,?,?,'IN_APP',?,?,?,'SENT',now(),?)",
                             UUID.randomUUID(), eventId, userId, orderId, userId.toString(),
@@ -71,7 +81,8 @@ public class OrderEvents {
                         Sql.update(connection,
                                 "INSERT INTO notifications(id,event_id,recipient_user_id,order_id,channel,destination,subject,body,status,sent_at) VALUES (?,?,?,?,'IN_APP',?,?,?,'SENT',now()) ON CONFLICT DO NOTHING",
                                 UUID.randomUUID(), eventId, adminId, orderId, adminId.toString(),
-                                "Đơn hàng mới", "Có đơn " + data.path("orderCode").asText() + " vừa được đặt.");
+                                requested ? "Yêu cầu hủy đơn PayOS" : "Đơn hàng mới",
+                                requested ? code + " cần đối chiếu để hủy và hoàn tiền." : code + " vừa được đặt.");
                     }
                 }
                 connection.commit();

@@ -1,3 +1,6 @@
+import type { PageResponse } from '../../types/models';
+import { AdminPager } from './AdminPager';
+import { formatDate } from '../../utils/format';
 import { createUuid } from '../../services/storage';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bold, Image, Italic, List, Mail, Monitor, Send, Smartphone } from 'lucide-react';
@@ -57,10 +60,14 @@ export function AdminEmailCampaigns() {
       params: { group, page, q: search },
     })).data.data,
   });
+  const [historyPage, setHistoryPage] = useState(1);
+  const editor = useRef<HTMLFormElement>(null);
   const history = useQuery({
-    queryKey: ['email-campaigns'],
-    queryFn: async () => (await httpClient.get<{ data: Campaign[] }>('/admin/email/campaigns')).data.data,
-    refetchInterval: query => query.state.data?.some(campaign => campaign.pending > 0) ? 3000 : false,
+    queryKey: ['email-campaigns', historyPage],
+    queryFn: async ({ signal }) => (await httpClient.get<{ data: PageResponse<Campaign> }>('/admin/email/campaigns', {
+      params: { page: historyPage }, signal,
+    })).data.data,
+    refetchInterval: query => query.state.data?.content.some(campaign => campaign.pending > 0) ? 3000 : false,
   });
   const send = useMutation({
     mutationFn: () => httpClient.post('/admin/email/campaigns', {
@@ -70,8 +77,28 @@ export function AdminEmailCampaigns() {
       setNotice('Đã đưa chiến dịch vào hàng đợi gửi.');
       setReviewId('');
       setContent(emptyContent);
+      setHistoryPage(1);
       setSelected([]);
       void client.invalidateQueries({ queryKey: ['email-campaigns'] });
+    },
+  });
+
+  const loadTemplate = useMutation({
+    mutationFn: async (id: string) =>
+      (await httpClient.get<{ data: typeof emptyContent }>(`/admin/email/campaigns/${id}`)).data.data,
+    onSuccess: saved => {
+      const draft = { ...emptyContent };
+      for (const key of Object.keys(draft) as (keyof typeof draft)[]) draft[key] = saved[key] ?? '';
+      setContent(draft);
+      setMode('selected');
+      setSelected([]);
+      setGroup('ALL');
+      setSearch('');
+      setPage(1);
+      setReviewId('');
+      send.reset();
+      setNotice('Đã nạp nội dung vào bản mới. Chọn lại người nhận trước khi gửi.');
+      editor.current?.scrollIntoView?.({ block: 'start' });
     },
   });
 
@@ -117,13 +144,13 @@ export function AdminEmailCampaigns() {
         Dịch vụ gửi email chưa sẵn sàng. Kiểm tra địa chỉ gửi đã xác minh trong cấu hình Resend.
       </p>}
       {notice && <p role="status" className="rounded-lg bg-emerald-50 p-4 text-sm text-emerald-900">{notice}</p>}
-      <form onSubmit={event => {
+      <form ref={editor} className="scroll-mt-32" onSubmit={event => {
         event.preventDefault();
         send.reset();
         setNotice('');
         setReviewId(createUuid());
       }}>
-        <fieldset disabled={!!reviewId} className="grid gap-6 xl:grid-cols-2">
+        <fieldset disabled={!!reviewId || loadTemplate.isPending} className="grid gap-6 xl:grid-cols-2">
           <section className="panel min-w-0 space-y-4">
             <h2 className="flex items-center gap-2 text-lg font-bold"><Mail size={19} /> Nội dung email</h2>
             {field('subject', 'Tiêu đề email', 150, true)}
@@ -236,10 +263,25 @@ export function AdminEmailCampaigns() {
       <section className="panel space-y-4">
         <h2 className="text-lg font-bold">Lịch sử gửi</h2>
         {history.isError && <p role="alert" className="field-error">{history.error.message}</p>}
-        {history.data?.length === 0 && <p className="text-sm text-slate-500">Chưa có chiến dịch nào.</p>}
-        {history.data?.map(campaign => (
+        {loadTemplate.error && <p role="alert" className="field-error">{loadTemplate.error.message}</p>}
+        {history.isPending && <p>Đang tải lịch sử…</p>}
+        {history.data?.content.length === 0 && <p className="text-sm text-slate-500">Chưa có chiến dịch nào.</p>}
+        {history.data?.content.map(campaign => (
           <article key={campaign.id} className="space-y-1 border-t py-3">
-            <p className="font-bold">{campaign.subject}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 break-words">
+                <p className="font-bold">{campaign.subject}</p>
+                <p className="text-xs text-slate-500">{formatDate(campaign.createdAt)}</p>
+              </div>
+              <button type="button" className="btn-outline !py-2 !px-3 !text-xs"
+                disabled={!!reviewId || send.isPending || loadTemplate.isPending}
+                onClick={() => {
+                  if (Object.values(content).some(Boolean) && !window.confirm('Thay nội dung đang soạn bằng mẫu này?')) return;
+                  loadTemplate.mutate(campaign.id);
+                }}>
+                {loadTemplate.isPending && loadTemplate.variables === campaign.id ? 'Đang nạp…' : 'Nạp để sửa'}
+              </button>
+            </div>
             <p className="text-sm text-slate-600">
               {campaign.total} người nhận · Resend đã tiếp nhận {campaign.accepted} · Đang xử lý {campaign.pending}
               {' · '}Bỏ qua {campaign.skipped} · Gửi lỗi {campaign.failed}
@@ -247,6 +289,7 @@ export function AdminEmailCampaigns() {
             {campaign.lastError && <p className="text-xs text-red-700">{campaign.lastError}</p>}
           </article>
         ))}
+        <AdminPager data={history.data} label="chiến dịch" onPage={setHistoryPage} />
       </section>
     </div>
   );

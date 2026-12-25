@@ -134,9 +134,9 @@ export function NotificationBell() {
               key={item.id}
               to={
                 item.orderId
-                    ? item.paymentReminderUntil ? `/account/orders/${item.orderId}?payment=qr` : user?.role === 'ADMIN'
+                  ? user?.role === 'ADMIN'
                     ? `/admin/orders/${item.orderId}`
-                    : `/account/orders/${item.orderId}`
+                    : `/account/orders/${item.orderId}${item.paymentReminderUntil ? '?payment=qr' : ''}`
                   : '#'
               }
               onClick={() => {
