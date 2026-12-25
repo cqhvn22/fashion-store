@@ -882,7 +882,7 @@ export function Footer() {
             </li>
             <li>
               <Link to="/policies/returns" className="hover:text-brand transition-colors">
-                Chính sách đổi trả 7 ngày
+                Chính sách đổi trả
               </Link>
             </li>
             <li>
