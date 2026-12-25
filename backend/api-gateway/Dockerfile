@@ -8,7 +8,7 @@ COPY catalog-service/pom.xml catalog-service/pom.xml
 COPY order-service/pom.xml order-service/pom.xml
 COPY notification-service/pom.xml notification-service/pom.xml
 COPY api-gateway/src api-gateway/src
-RUN --mount=type=cache,target=/root/.m2 mvn -B -pl api-gateway -am -DskipTests package
+RUN --mount=type=cache,id=fashionhub-maven-v1,target=/root/.m2,sharing=locked mvn -B -pl api-gateway -am -DskipTests package
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 COPY --from=build /workspace/api-gateway/target/quarkus-app/ /app/

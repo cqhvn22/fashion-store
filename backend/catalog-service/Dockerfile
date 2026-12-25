@@ -9,7 +9,7 @@ COPY order-service/pom.xml order-service/pom.xml
 COPY notification-service/pom.xml notification-service/pom.xml
 COPY common/src common/src
 COPY catalog-service/src catalog-service/src
-RUN --mount=type=cache,target=/root/.m2 mvn -B -pl catalog-service -am -DskipTests package
+RUN --mount=type=cache,id=fashionhub-maven-v1,target=/root/.m2,sharing=locked mvn -B -pl catalog-service -am -DskipTests package
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 COPY --from=build /workspace/catalog-service/target/quarkus-app/ /app/
