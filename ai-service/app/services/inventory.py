@@ -35,7 +35,7 @@ def is_inventory_inquiry(text: str) -> bool:
 def extract_product_ref_index(text: str) -> int | None:
     """Extract SP index from text like 'sp1', 'sp 2', 'sản phẩm 1', 'mẫu 1' (0-indexed)."""
     q = text.lower()
-    m = re.search(r"\b(?:sp|sản\s*phẩm|mẫu|cái\s*thứ|áo\s*thứ)\s*(\d+)\b", q)
+    m = re.search(r"\b(?:(?:sp|sản\s*phẩm|mẫu)\s*(?:(?:thứ|số)\s*)?|(?:cái|áo|quần)\s*(?:thứ|số)\s*)(\d+)\b", q)
     if m:
         try:
             return int(m.group(1)) - 1

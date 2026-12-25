@@ -1,4 +1,5 @@
 import asyncio
+from functools import partial
 import logging
 import re
 import hmac
@@ -18,18 +19,21 @@ from app.core.security import admin_user, current_user
 from app.services.knowledge import (index_document, retrieve, seed_default_policies,
                                     index_missing_policies, find_exact_response_rule)
 from app.services.model import generate_ai_chat, choose_products
+from app.services.chat_settings import router as settings_router, read_choice, routes
+from app.services.styling import describe_photo, outfit, wants_outfit
 from app.services.conversation import (catalog_count_question, size_followup, retrieval_query,
-                                       shopping_followup, store_location_question)
-from app.services.grounding import cite_sources, normalize_answer
+                                       shopping_followup, store_location_question, recalling, previous_request)
+from app.services.grounding import cite_sources, normalize_answer, ordered_products
 from app.services.products import catalog_product_count, retrieve_products, refresh_live_products, sync_all, sync_status
 from app.services.inventory import (extract_product_ref_index, is_inventory_inquiry,
                                     resolve_product_for_inventory, query_live_inventory)
-from app.core.settings import PRODUCT_SYNC_SECONDS, AI_PROVIDER, AI_CHAT_MODEL, ORDER_SERVICE_URL, INTERNAL_API_KEY
+from app.core.settings import PRODUCT_SYNC_SECONDS, ORDER_SERVICE_URL, INTERNAL_API_KEY
 
 from app.metrics import instrument
 
 app = FastAPI(title="Fashion AI Service")
 instrument(app)
+app.include_router(settings_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -59,6 +63,8 @@ class KnowledgeVisibility(BaseModel):
 class ChatInput(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     conversationId: str | UUID | None = None
+    requestId: UUID | None = None
+    image: str | None = Field(default=None, min_length=1, max_length=800_000)
 
 
 @app.on_event("startup")
@@ -321,6 +327,29 @@ def product_evidence(row: dict) -> dict:
             "image_url": row.get("image_url"), "score": row.get("score", 0)}
 
 
+class StopInput(BaseModel):
+    conversationId: UUID
+    requestId: UUID
+
+
+@app.post("/api/v1/chat/stop")
+def stop_chat(payload: StopInput, user: dict | None = Depends(current_user)):
+    owner = UUID(user["sub"]) if user else None
+    with connection() as db:
+        db.execute("""UPDATE conversations SET active_request_id=NULL
+                      WHERE id=%s AND active_request_id=%s AND user_id IS NOT DISTINCT FROM %s""",
+                   (payload.conversationId, payload.requestId, owner))
+    return {"success": True}
+
+
+def check_active(conversation_id, request_id):
+    if request_id:
+        with connection() as db:
+            if not db.execute("SELECT 1 FROM conversations WHERE id=%s AND active_request_id=%s",
+                              (conversation_id, request_id)).fetchone():
+                raise HTTPException(409, "Đã dừng phản hồi.")
+
+
 @app.post("/api/v1/chat")
 def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
     started = perf_counter()
@@ -346,10 +375,14 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
         ).fetchone()
         if existing and existing["user_id"] != owner:
             raise HTTPException(status_code=403, detail="Conversation does not belong to user")
+        if payload.requestId:
+            db.execute("UPDATE conversations SET active_request_id=%s WHERE id=%s",
+                       (payload.requestId, conversation_id))
+        provider, model, fallback = read_choice(db)
         # Fetch previous message history for multi-turn AI context
         history_rows = db.execute(
-            "SELECT role, content FROM chat_messages "
-            "WHERE conversation_id=%s ORDER BY created_at DESC,id DESC LIMIT 8",
+            "SELECT role, content, answer_meta->>'style' AS style FROM chat_messages "
+            "WHERE conversation_id=%s ORDER BY created_at DESC,id DESC LIMIT 16",
             (conversation_id,)
         ).fetchall()
 
@@ -358,7 +391,15 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
     question = raw_text.lower()
     amount = extract_amount_vnd(raw_text)
     customer_context = ""
-    if user and INTERNAL_API_KEY:
+    options = routes(provider, model, fallback)
+    ensure_active = partial(check_active, conversation_id, payload.requestId)
+    style = describe_photo(payload.image, options, ensure_active) if payload.image else ""
+    if payload.image:
+        ensure_active()
+    recall = not style and recalling(raw_text)
+    previous = previous_request(history) if recall else None
+    if user and INTERNAL_API_KEY and not recall and re.search(
+            r"\b(?:điểm|ưu đãi|thành viên|tích lũy|hạng|voucher|mã giảm giá)\b", question):
         try:
             with httpx.Client(timeout=4) as client:
                 loyalty_response = client.get(
@@ -368,8 +409,7 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
                 loyalty = loyalty_response.json()["data"]
                 names = {"MEMBER": "Thành viên", "SILVER": "Bạc", "GOLD": "Vàng", "DIAMOND": "Kim Cương"}
                 customer_context = (f"Khách đã đăng nhập thuộc hạng {names.get(loyalty['tier'], 'Thành viên')}, "
-                                    f"có {loyalty['points']} điểm. Chỉ cá nhân hóa theo hạng này; "
-                                    "không tự tạo ưu đãi hoặc giá nếu chưa có nguồn xác nhận.")
+                                    f"có {loyalty['points']} điểm.")
                 offers = loyalty.get("offers") or []
                 if offers:
                     customer_context += " Ưu đãi thực tế dành cho hạng này: " + "; ".join(
@@ -382,7 +422,7 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
     # 1. Greeting detection
     greeting_patterns = [
         r"^(?:xin\s+)?chào(?:\s+(?:bạn|shop|ad|fashionhub|em|anh|chị))?[!.]*$",
-        r"^(?:hello|hi|hey|alo|hola|bonjour|(?:bạn|shop|ad|chị|anh|em)\s+ơi)[!.?…]*$",
+        r"^(?:hello|hi|hey|alo|hola|bonjour|(?:bạn|ban|shop|ad|chị|anh|em)\s+ơi)[!.?…]*$",
         r"^(?:bạn\s+là\s+ai|ai\s+đấy|bạn\s+tên\s+gì|who\s+are\s+you|bạn\s+có\s+thể\s+làm\s+gì|trợ\s+giúp|help|menu)[!.]*$",
         r"^chào\s+(?:buổi\s+)?(?:sáng|chiều|tối)[!.]*$",
     ]
@@ -449,9 +489,28 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
     matches = []
     instruction = ""
     knowledge_context = []
-    exact_rule = find_exact_response_rule(payload.message)
+    exact_rule = None if recall else find_exact_response_rule(payload.message)
     try:
-        if store_location_question(raw_text):
+        if not recall and (style or wants_outfit(raw_text) or (followup and wants_outfit(followup))):
+            if not style and history_rows and (followup or re.search(r"ảnh|như trên|bộ đó|bộ này", question)):
+                style = next((row["style"] for row in history_rows if row.get("style")), "")
+            product_matches = outfit(followup or raw_text, style)
+            matches = [product_evidence(row) for row in product_matches]
+            instruction = ("Mở đầu bằng nhận xét về màu sắc, phom và phong cách trong ảnh. "
+                           "Không suy đoán về người trong ảnh. " if style else "")
+            if product_matches:
+                total = sum(row["price"] for row in product_matches)
+                instruction += ("Đề xuất một bộ từ đúng hai món, mỗi tên một dòng, chọn màu và "
+                                "giải thích cách phối. Nêu tổng giá từ " + f"{total:,}".replace(",", ".")
+                                + " đ chưa gồm vận chuyển. Không khẳng định mẫu trong ảnh được bán tại shop.")
+            else:
+                instruction += ("Chưa tìm được bộ đủ hai món theo yêu cầu. Tư vấn cách phối chung và hỏi "
+                                "khách có muốn đổi tiêu chí không. Không nêu tên hay giá sản phẩm.")
+        elif recall:
+            instruction = ("Khách muốn nhớ lại câu hỏi liền trước. Nhắc lại nguyên văn nội dung trong "
+                           "<cau_hoi_truoc> trong một câu, không trả lời lại yêu cầu đó. 'j' có nghĩa là 'gì'."
+                           if previous else "Chưa có câu hỏi trước đó trong cuộc trò chuyện này. Không đoán.")
+        elif store_location_question(raw_text):
             instruction = "Giải thích FashionHub chỉ bán trực tuyến và hướng dẫn mua trên website."
         elif exact_rule:
             matches = [{"id": exact_rule["id"], "document_id": exact_rule["id"],
@@ -487,13 +546,22 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
                                    "Không hứa giữ hàng hoặc lấy giá và tồn từ lịch sử.")
             elif is_inventory and (product_reference or not is_product_inquiry):
                 instruction = "Hỏi khách tên hoặc mã của sản phẩm cần kiểm tra giá và tồn kho."
+            elif re.fullmatch(r"(?:(?:tôi|mình|tớ|em|anh|chị|cần|muốn|tìm|mua|cho|cái|một)\s+)*"
+                              r"(?:áo|quần)[.!? ]*", question):
+                instruction = ("Khách mới nói loại đồ chung. Hỏi một câu thân thiện về dịp mặc hoặc kiểu đồ, "
+                               "gợi mở vài lựa chọn khác nhau. Chưa liệt kê sản phẩm cụ thể.")
             elif is_product_inquiry:
                 product_query = followup or raw_text
                 candidates = retrieve_products(product_query, limit=12)
-                product_matches = choose_products(raw_text, refresh_live_products(candidates, product_query))
+                product_matches = choose_products(raw_text, refresh_live_products(candidates, product_query), provider)
                 matches = [product_evidence(row) for row in product_matches]
                 if not product_matches:
-                    instruction = "Chưa tìm thấy mẫu phù hợp. Hỏi thêm một tiêu chí để gợi ý tốt hơn."
+                    instruction = ("Chưa tìm thấy mẫu khớp yêu cầu trong lượt này. Không giới thiệu lại các mẫu "
+                                   "từ lịch sử. Hỏi xem khách có muốn cân nhắc phương án gần nhất không.")
+                else:
+                    instruction = ("Tư vấn theo các mẫu đã kiểm tra ở lượt này. Mở đầu bằng lựa chọn "
+                                   "bạn ưu tiên và lý do, giúp khách phân biệt các mẫu. "
+                                   "Không dùng tên đợt giảm giá để suy ra kiểu áo.")
                 if is_policy:
                     matches.extend({**row, "kind": "knowledge"} for row in retrieve(search_query, limit=2))
             elif (is_cart_inquiry or is_order_inquiry) and not is_policy:
@@ -514,19 +582,42 @@ def chat(payload: ChatInput, user: dict | None = Depends(current_user)):
     if not knowledge_context:
         knowledge_context = [f"{row['title']}: {row['content']}" for row in matches if row.get("kind") == "knowledge"]
     sources = cite_sources(matches)
-    generation = generate_ai_chat(
-        raw_text, history, knowledge_context, product_matches,
-        system_instruction=instruction, customer_context=customer_context,
-    )
-    response_text = normalize_answer(generation.text, sources)
-    if not response_text:
-        raise HTTPException(status_code=503, detail="Trợ lý chưa tạo được câu trả lời. Vui lòng thử lại.")
-    metadata = dict(answerOrigin="MODEL", provider=AI_PROVIDER, requestedModel=AI_CHAT_MODEL,
+    for selected_provider, selected_model in options:
+        ensure_active()
+        try:
+            generation = generate_ai_chat(
+                raw_text, history, knowledge_context, product_matches,
+                system_instruction=instruction, customer_context=customer_context,
+                provider=selected_provider, model=selected_model, previous_question=previous,
+                attempts=1 if len(options) > 1 or style else 2, style=style, before_retry=ensure_active,
+            )
+            response_text = normalize_answer(generation.text, sources)
+            if response_text:
+                break
+        except HTTPException as exc:
+            if exc.status_code < 500:
+                raise
+            logger.warning("Chat model unavailable: %s/%s", selected_provider, selected_model)
+    else:
+        raise HTTPException(status_code=503, detail="Trợ lý chưa nhận được phản hồi từ AI. Bạn thử gửi lại nhé.")
+    if len(product_matches) > 1:
+        product_matches = ordered_products(response_text, product_matches)
+        order = {str(item["source_id"]): i for i, item in enumerate(product_matches)}
+        sources.sort(key=lambda row: order.get(row["documentId"], len(order)))
+    metadata = dict(answerOrigin="MODEL", provider=selected_provider, requestedModel=model,
                     actualModel=generation.model, upstreamProvider=generation.upstream_provider,
                     promptTokens=generation.prompt_tokens, completionTokens=generation.completion_tokens)
+    if style:
+        metadata["style"] = style
     metadata["latencyMs"] = round((perf_counter() - started) * 1000)
     message_id = uuid4()
     with connection() as db:
+        # Claim this turn atomically. A stopped or superseded response must not enter memory.
+        if payload.requestId and not db.execute(
+            "UPDATE conversations SET active_request_id=NULL WHERE id=%s AND active_request_id=%s RETURNING id",
+            (conversation_id, payload.requestId),
+        ).fetchone():
+            raise HTTPException(409, "Đã dừng phản hồi.")
         db.execute(
             "INSERT INTO chat_messages(id,conversation_id,role,content,created_at) "
             "VALUES (%s,%s,'USER',%s,clock_timestamp())",

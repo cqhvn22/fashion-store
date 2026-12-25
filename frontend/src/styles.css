@@ -512,6 +512,12 @@
   .chat-panel {
     @apply bg-white border border-[#e5e5e5] overflow-hidden flex flex-col w-[min(400px,calc(100vw-32px))] h-[min(70dvh,540px)] shadow-2xl;
   }
+  .chat-question {
+    @apply h-11 rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 placeholder:text-slate-500 transition sm:text-sm;
+  }
+  .chat-question:focus {
+    @apply outline-none border-slate-600 ring-2 ring-slate-200;
+  }
   .chat-message-user {
     @apply bg-ink text-white px-4 py-2.5 text-sm ml-10 leading-relaxed;
   }

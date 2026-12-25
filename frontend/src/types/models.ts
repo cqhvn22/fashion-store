@@ -202,6 +202,8 @@ export interface ChatSource {
   imageUrl?: string;
 }
 export interface ChatMessage {
+  hasPhoto?: boolean;
+  stopped?: boolean;
   id: string;
   conversationId: string;
   role: 'USER' | 'ASSISTANT';

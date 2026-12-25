@@ -45,6 +45,8 @@ try {
         docker desktop start --timeout 120
         if ($LASTEXITCODE) { throw 'Hãy mở Docker Desktop và thử lại.' }
     }
+    $localEnv = $env:FASHION_ENV ?? 'D:/FashionOps/.env'
+    & "$PSScriptRoot/setup/ensure-ollama.ps1" -EnvFile $localEnv
     try { Start-FashionHubRunner } catch {
         if ($CheckOnly) { throw }
         Write-Warning $_.Exception.Message

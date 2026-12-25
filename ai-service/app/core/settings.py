@@ -4,9 +4,11 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://fashion:change-me@lo
 JWT_SECRET = os.environ.get("JWT_SECRET", "")
 OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "")
 AI_API_BASE_URL = os.environ.get("AI_API_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
-AI_API_KEY = os.environ.get("OPENROUTER_API_KEY") or os.environ.get("GEMINI_API_KEY") or os.environ.get("AI_API_KEY", "")
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY") or AI_API_KEY
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "openrouter").lower()
+AI_API_KEY = os.environ.get("AI_API_KEY", "")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY") or (AI_API_KEY if AI_PROVIDER == "gemini" else "")
+if GEMINI_API_KEY == OPENROUTER_API_KEY or GEMINI_API_KEY.startswith("sk-or-"):
+    GEMINI_API_KEY = ""
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://host.docker.internal:11434").rstrip("/")
 AI_EMBEDDING_MODEL = os.environ.get("AI_EMBEDDING_MODEL", "qwen3-embedding:0.6b")
 AI_CHAT_MODEL = os.environ.get("AI_CHAT_MODEL", "openrouter/free")

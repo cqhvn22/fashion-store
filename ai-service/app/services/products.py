@@ -172,7 +172,9 @@ def sync_all() -> dict:
         try:
             sync_status["catalog"] = replace_source("catalog", catalog_records())
         except Exception as error:
-            sync_status["error"] = f"catalog: {error}"
+            sync_status["error"] = ("Không kết nối được mô hình tạo vector. Kiểm tra Ollama và chạy "
+                                    "scripts/setup/start-ollama-rag.ps1. Hệ thống sẽ tự thử lại."
+                                    if "Embedding model unavailable" in str(error) else f"catalog: {error}")
         else:
             sync_status["last_sync"] = datetime.now(timezone.utc).isoformat()
             sync_status["error"] = None
@@ -183,14 +185,24 @@ def sync_all() -> dict:
 
 
 def _budget(question: str, *, for_filter: bool = False) -> int | None:
-    match = re.search(r"(dưới|không quá|tối đa|budget|ngân sách)\s*(\d+(?:[.,]\d+)?)\s*(triệu|tr|nghìn|ngàn|k)?",
-                      question.lower())
+    match = re.search(
+        r"\b(dưới|không quá|tối đa|budget|ngân sách|tầm|khoảng|có|giá)?\s*"
+        r"(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(triệu|tr|nghìn|ngàn|k|đ|vnd|vnđ)\b"
+        r"|\b(dưới|không quá|tối đa|budget|ngân sách|tầm|khoảng|có|giá)\s*(\d[\d.,]*\d)\b",
+        question.lower())
     if not match:
         return None
-    operator, raw, unit = match.groups()
-    if unit is None and re.fullmatch(r"\d{1,3}[.,]\d{3}", raw):
+    op, value, unit, plain_op, plain = match.groups()
+    operator, raw = op or plain_op, value or plain
+    if not unit and (operator in {"có", "giá", "tầm", "khoảng"} and len(raw) < 5):
+        return None
+    if len(raw) > 15:
+        return None
+    if unit in (None, "đ", "vnd", "vnđ") and re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", raw):
         amount = int(raw.replace(".", "").replace(",", ""))
     else:
+        if raw.count(".") + raw.count(",") > 1:
+            return None
         value = float(raw.replace(",", "."))
         amount = int(value * (1_000_000 if unit in {"triệu", "tr"} else 1000 if unit in {"nghìn", "ngàn", "k"} else 1))
     return amount - (1 if for_filter and operator == "dưới" else 0)
@@ -204,10 +216,13 @@ def _requested_size(question: str) -> str | None:
 
 def _requested_color(question: str, rows: list[dict]) -> str | None:
     match = re.search(r"\bmàu\s+([^,.;!?]+)", question.casefold())
-    if not match or match.group(1).split()[0] in {"gì", "nào", "sắc"}:
+    if not match:
+        short = re.search(r"^(?:(?:thế|vậy|còn|lấy|mình|tôi|muốn|thích|đổi|sang)\s+)*(đen|trắng|xanh|đỏ|be|xám|nâu)\b", question.casefold())
+        return short.group(1) if short else None
+    if not match.group(1).strip() or match.group(1).split()[0] in {"gì", "nào", "sắc"}:
         return None
     requested = re.split(
-        r"\s+(?:size|cỡ|dưới|trên|không|còn|tầm|giá|tối đa|để|cho|với|và|có|nào)\b",
+        r"\s+(?:size|cỡ|dưới|trên|không|còn|tầm|giá|tối đa|để|cho|với|và|có|nào|thì|đi|nhé|nha|ạ|được|không|ko)\b",
         match.group(1).strip(), maxsplit=1,
     )[0]
     colors = {color.casefold() for row in rows for color in row.get("colors", [])}
@@ -227,6 +242,17 @@ def normalize_search(text: str) -> str:
     return "".join(char for char in folded if not unicodedata.combining(char))
 
 
+def matches_style(question: str, name: str) -> bool:
+    """Category and campaign labels alone cannot establish a garment's style."""
+    query, title = normalize_search(question), normalize_search(name)
+    for style in (r"da bong|bong da|football|soccer", r"polo", r"so mi", r"hoodie", r"ao khoac|jaket|jacket",
+                  r"ao phong|ao thun|t-shirt", r"quan jean|quan jeans", r"quan kaki", r"quan au", r"quan short|quan sooc"):
+        pattern = rf"\b(?:{style})\b"
+        if re.search(pattern, query):
+            return bool(re.search(pattern, title))
+    return True
+
+
 def retrieve_products(question: str, limit: int = 5) -> list[dict]:
     with connection() as db:
         rows = db.execute(
@@ -238,6 +264,7 @@ def retrieve_products(question: str, limit: int = 5) -> list[dict]:
     size = _requested_size(question)
     color = _requested_color(question, rows)
     kinds = _requested_types(question)
+    rows = [row for row in rows if matches_style(question, row["name"])]
     if kinds:
         rows = [row for row in rows if any(
             kind in f"{row['name']} {row['category']}".casefold() for kind in kinds)]
@@ -282,6 +309,8 @@ def retrieve_products(question: str, limit: int = 5) -> list[dict]:
         label_words = set(re.findall(r"\w+", normalize_search(label)))
         lexical = len(words & label_words) / max(len(words), 1)
         score = (0.85 * semantic + 0.15 * lexical) if vector else lexical
+        if re.search(r"\bpolo\b", normalized) and "ao polo" in normalize_search(row["name"]):
+            score += 0.35
         if normalize_search(row["name"]) in normalized:
             score += 0.8
         if size and size in {value.upper() for value in row["sizes"]}:
@@ -294,7 +323,7 @@ def retrieve_products(question: str, limit: int = 5) -> list[dict]:
             score += 0.2
         elif is_winter and any(w in label for w in ("nỉ", "len", "khoác", "phao", "ấm")):
             score += 0.2
-        if score >= 0.18:
+        if score >= 0.18 or (kinds and lexical > 0):
             ranked.append((score, row))
     ranked.sort(key=lambda item: (-item[0], item[1]["slug"]))
     return [{**row, "score": min(1.0, score)} for score, row in ranked[:limit]]
@@ -328,6 +357,8 @@ def refresh_live_products(candidates: list[dict], question: str) -> list[dict]:
                     continue
                 response.raise_for_status()
                 live = response.json()["data"]
+                if not matches_style(question, live["name"]):
+                    continue
                 variants = [v for v in match_variants(live.get("variants", []), size=size, color=color, budget=budget)
                             if int(v.get("stockQuantity") or 0) > 0]
                 if not variants:

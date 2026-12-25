@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { AxiosHeaders } from 'axios';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { chatService } from '../services/chat';
 import { httpClient } from '../services/httpClient';
 import { ChatWidget, FormattedChatMessage } from '../features/chat/ChatWidget';
@@ -59,6 +60,62 @@ describe('Chat dùng API AI', () => {
     fireEvent.click(screen.getByRole('button', { name: /Tư vấn mua sắm/i }));
     expect(screen.getByText('1.7m 58kg')).toBeInTheDocument();
     expect(screen.getByText(/cân nhắc size L/i)).toBeInTheDocument();
+  });
+
+  it('thử lại khi nhà cung cấp lỗi mà không nhân đôi câu hỏi', async () => {
+    const post = vi.spyOn(httpClient, 'post').mockRejectedValueOnce(new Error('AI bận'))
+      .mockResolvedValueOnce({ data: { data: { id: 'ok', role: 'ASSISTANT', content: 'Đã trả lời' } } });
+    render(<MemoryRouter><ChatWidget /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Mở tư vấn mua sắm' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Mình vừa hỏi j' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }));
+    fireEvent.click(await screen.findByText('Thử gửi lại'));
+    await screen.findByText('Đã trả lời');
+    expect(screen.getAllByText('Mình vừa hỏi j')).toHaveLength(1);
+    expect(post.mock.calls[1][1]).toMatchObject({
+      message: 'Mình vừa hỏi j', conversationId: (post.mock.calls[0][1] as { conversationId: string }).conversationId,
+    });
+  });
+
+  it('dừng phản hồi, giữ bản nháp và bỏ qua đáp án về trễ', async () => {
+    let finish!: () => void;
+    const post = vi.spyOn(httpClient, 'post')
+      .mockReturnValueOnce(new Promise(resolve => {
+        finish = () => resolve({ status: 200, statusText: 'OK', headers: {}, config: { headers: new AxiosHeaders() }, data: { data: { id: 'late', role: 'ASSISTANT', content: 'Tin trễ' } } });
+      }))
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ data: { data: { id: 'new', role: 'ASSISTANT', content: 'Tin mới' } } });
+    render(<MemoryRouter><ChatWidget /></MemoryRouter>);
+    fireEvent.click(screen.getByLabelText('Mở tư vấn mua sắm'));
+    fireEvent.click(screen.getByText('Gợi ý áo đẹp'));
+    const input = screen.getByLabelText('Nhập câu hỏi');
+    fireEvent.change(input, { target: { value: 'Tìm quần' } });
+    fireEvent.click(screen.getByLabelText('Dừng phản hồi'));
+    expect(input).toHaveValue('Tìm quần');
+    expect(post.mock.calls[0][2]?.signal?.aborted).toBe(true);
+    const { conversationId, requestId } = post.mock.calls[0][1] as Record<string, string>;
+    expect(post.mock.calls[1].slice(0, 2)).toEqual(['/chat/stop', { conversationId, requestId }]);
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Gửi'));
+    await screen.findByText('Tin mới');
+    await act(async () => { finish(); });
+    expect(screen.getByText('Tin mới')).toBeInTheDocument();
+    expect(screen.queryByText('Tin trễ')).toBeNull();
+  });
+
+  it('giữ phản hồi đang chờ khi mở lại widget', async () => {
+    let finish!: (result: Awaited<ReturnType<typeof httpClient.post>>) => void;
+    vi.spyOn(httpClient, 'post').mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    render(<MemoryRouter><ChatWidget /></MemoryRouter>);
+    const toggle = () => fireEvent.click(screen.getByRole('button', { name: /Tư vấn mua sắm/i }));
+    toggle();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Áo polo đen' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng chat' }));
+    toggle();
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    finish({ status: 200, statusText: 'OK', headers: {}, config: { headers: new AxiosHeaders() }, data: { data: { id: 'answer', role: 'ASSISTANT', content: 'Mẫu vừa tìm được' } } });
+    await screen.findByText('Mẫu vừa tìm được');
   });
 
   it('ẩn mã tài liệu trong nội dung trả lời', () => {
@@ -125,6 +182,35 @@ describe('Chat dùng API AI', () => {
     expect(container.textContent).not.toMatch(/[[\]*_]|SP\d/);
     expect(screen.getByText('269.000 đ')).toBeInTheDocument();
     expect(screen.getByText('229.000 đ')).toBeInTheDocument();
+  });
+
+  it.each(['ảnh', 'tên'])('bấm %s trong gợi ý có mã trong ngoặc để mở đúng sản phẩm', async (target) => {
+    const title = 'Áo Phông Loose L.5.2750';
+    const url = '/products/ao-phong-loose-l.5.2750-p37937295';
+    const sources = [
+      { title: 'Áo Sơ Mi Loose L.5.4468', url: '/products/4468', imageUrl: '/4468.jpg' },
+      { title, url, imageUrl: '/2750.jpg', excerpt: 'Từ 139.000 đ' },
+    ];
+    vi.spyOn(httpClient, 'post').mockResolvedValueOnce({ data: { data: {
+      id: 'lookup', role: 'ASSISTANT', sources,
+      content: '1. **Áo Phông Loose (L.5.2750)** – Giá từ **139.000 đ**. Màu Đen. Size **XL**.\n' +
+        '2. **Áo Sơ Mi Loose (L.5.4468)** – Giá từ **179.000 đ**. Màu Đen.',
+    } } });
+    function Path() { return <output>{useLocation().pathname}</output>; }
+    render(<MemoryRouter><ChatWidget /><Path /></MemoryRouter>);
+    fireEvent.click(screen.getByLabelText('Mở tư vấn mua sắm'));
+    fireEvent.click(screen.getByText('Gợi ý áo đẹp'));
+    const image = await screen.findByRole('img', { name: title });
+    const name = screen.getByText(title, { selector: 'strong' });
+    expect(image).toHaveAttribute('src', '/2750.jpg');
+    expect(image.closest('a')).toBe(name.closest('a'));
+    expect(name.closest('a')).toHaveAttribute('href', url);
+    expect(name.closest('a')).toHaveTextContent('Giá từ 139.000 đ');
+    expect(screen.getByText('XL')).toBeVisible();
+    expect(screen.getByRole('img', { name: sources[0].title })).toHaveAttribute('src', '/4468.jpg');
+    fireEvent.click(target === 'ảnh' ? image : name);
+    await screen.findByText(url);
+    expect(screen.queryByLabelText('Nhập câu hỏi')).toBeNull();
   });
 
   it('giữ mô tả và không tạo liên kết sai khi chỉ trùng mã nguồn', () => {

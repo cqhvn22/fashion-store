@@ -83,11 +83,14 @@ export const knowledgeService = {
 };
 
 export const chatService = {
-  async send(prompt: string, conversationId: string): Promise<ChatMessage> {
+  async stop(conversationId: string, requestId: string) {
+    await httpClient.post(`${endpoints.chat}/stop`, { conversationId, requestId }, { timeout: 5000 });
+  },
+  async send(prompt: string, conversationId: string, image?: string, requestId?: string, signal?: AbortSignal): Promise<ChatMessage> {
     const { data } = await httpClient.post<{ data: ChatMessage }>(
       endpoints.chat,
-      { message: prompt, conversationId },
-      { timeout: 130000 },
+      { message: prompt, conversationId, ...(requestId ? { requestId } : {}), ...(image ? { image } : {}) },
+      { timeout: 130000, signal },
     );
     if (!data?.data?.content) {
       throw new Error('Trợ lý chưa nhận được câu trả lời. Vui lòng thử lại.');

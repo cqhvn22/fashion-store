@@ -4,6 +4,7 @@ import { RefreshCw, Search } from 'lucide-react';
 import { EmptyState, ErrorState, PageHeading } from '../../components/common';
 import { knowledgeService } from '../../services/chat';
 import type { KnowledgeDocument } from '../../types/models';
+import { ChatModelSettings } from './ChatModelSettings';
 import { formatDate } from '../../utils/format';
 
 const statusLabel: Record<KnowledgeDocument['status'], string> = {
@@ -84,6 +85,7 @@ export function AdminKnowledgeManager() {
       description="Theo dõi dữ liệu sản phẩm và quản lý nội dung mà trợ lý dùng để tư vấn."
       action={<button className="btn-primary" onClick={() => openEditor()}>+ Thêm tài liệu</button>} />
 
+    <ChatModelSettings />
     {message && <p role="status" className="mb-4 rounded-lg bg-emerald-50 px-4 py-3 text-emerald-800">{message}</p>}
     {error && !open && <p role="alert" className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-red-700">{error}</p>}
 
@@ -96,7 +98,7 @@ export function AdminKnowledgeManager() {
         <button className="btn-outline flex items-center gap-2"
           disabled={busy || refreshing || productQuery.isPending || productQuery.isError}
           onClick={() => void run(knowledgeService.refreshProducts,
-            'Đã bắt đầu cập nhật tri thức sản phẩm. Số liệu sẽ tự làm mới.')}>
+            '')}>
           <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
           {refreshing ? 'Đang cập nhật…' : 'Cập nhật tri thức sản phẩm'}
         </button>
@@ -118,7 +120,7 @@ export function AdminKnowledgeManager() {
         <span className={product.failed ? 'text-red-700' : ''}>{product.failed} tài liệu lỗi</span>
         {product.last_index && <span>Lập chỉ mục tài liệu gần nhất · {formatDate(product.last_index)}</span>}
       </div>}
-      {product?.error && <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="alert">
+      {product?.error && !refreshing && <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="alert">
         Chưa cập nhật được sản phẩm: {product.error}</p>}
       {refreshing && <p className="mt-3 text-sm text-slate-600" role="status">Đang đối chiếu thay đổi và cập nhật thông tin sản phẩm…</p>}
     </section>

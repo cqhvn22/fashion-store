@@ -33,4 +33,24 @@ def normalize_answer(text: str, sources: list[dict]) -> str:
         return f"[{label}]" if label in allowed else ""
 
     text = re.sub(r"\[((?:SP|TL)\d+)\]", citation, text, flags=re.I)
-    return text.strip()
+    return re.sub(r"(?m)^(\d+[.)])[ \t]*\r?\n[ \t]*(?=\S)", r"\1 ", text).strip()
+
+
+def ordered_products(text: str, products: list[dict]) -> list[dict]:
+    """Follow displayed headings for references like 'mẫu thứ 2', even if the model reordered results."""
+    def key(value: str) -> str:
+        return " ".join(re.sub(r"[*_()\[\]]", "", value).casefold().split())
+
+    names = {key(item["name"]) for item in products}
+    headings = {}
+    for idx, line in enumerate(text.splitlines()):
+        line = re.sub(r"^\s*(?:#{1,6}\s*)?(?:\d+[.)]|[-•])?\s*", "", line)
+        line = re.sub(r"\[SP\d+\]", "", line, flags=re.I)
+        ends = [m.start() for m in re.finditer(
+            r"\s+[–—-]\s*|[–—:|]|\.(?=\s)|\s+(?=(?:\*{0,2}giá\b|\d[\d.,]*\s*(?:đ|₫|vnd)))", line, re.I)]
+        for end in reversed([*ends, len(line)]):
+            name = key(line[:end])
+            if name in names:
+                headings.setdefault(name, idx)
+                break
+    return sorted(products, key=lambda p: headings.get(key(p["name"]), len(text) + 1))

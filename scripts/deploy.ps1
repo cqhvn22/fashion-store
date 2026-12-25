@@ -41,6 +41,7 @@ try {
             if ($LASTEXITCODE) {throw 'pytest failed'}
         } finally {Pop-Location}
     }
+    & "$PSScriptRoot/setup/ensure-ollama.ps1" -EnvFile $envFile
     $env:COMPOSE_PARALLEL_LIMIT='2'
     Invoke-Stack up -d --wait --no-recreate postgres kafka mailpit
     Invoke-Stack @monitor up -d stats prometheus grafana

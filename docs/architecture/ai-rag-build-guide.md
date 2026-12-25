@@ -1,12 +1,12 @@
 # Các bước xây dựng và kiểm chứng AI RAG
 
-Tài liệu mô tả hệ thống đang chạy ngày 15/11/2026. Lệnh PowerShell chạy tại thư mục gốc project. Xem [đánh giá và giới hạn](ai-rag-audit.md).
+Lệnh PowerShell chạy tại thư mục gốc project. Xem [đánh giá và giới hạn](ai-rag-audit.md).
 
 ## 1. Chuẩn bị dữ liệu
 
 - `ai-service/atino_products.xlsx`: file dùng để nhập dữ liệu ATINO ban đầu vào Catalog DB; không được đọc trong luồng AI đang chạy.
 - Catalog nội bộ `/api/v1/internal/ai-products`: nguồn sản phẩm duy nhất của chỉ mục AI, đọc từ Catalog DB.
-- `knowledge_documents`: tài liệu/chính sách do admin quản lý. Quy tắc “Nếu user nói… / Trả lời là…” là luồng phản hồi chính xác riêng.
+- `knowledge_documents`: tài liệu/chính sách do admin quản lý. Quy tắc “Nếu user nói… / Trả lời là…” được dùng làm ngữ cảnh cho mô hình trả lời.
 
 `app/ingestion/workbook.py` phục vụ bước nhập ban đầu. Mọi cập nhật về sản phẩm sau đó thực hiện trong Catalog DB qua giao diện/API quản trị; AI đồng bộ từ feed Catalog.
 
@@ -16,12 +16,15 @@ Tài liệu mô tả hệ thống đang chạy ngày 15/11/2026. Lệnh PowerShe
 
 ```dotenv
 AI_PROVIDER=openrouter
-AI_CHAT_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
+AI_CHAT_MODEL=openrouter/free
+OLLAMA_BASE_URL=http://host.docker.internal:11435
 OPENROUTER_API_KEY=<khóa của bạn>
 AI_EMBEDDING_MODEL=qwen3-embedding:0.6b
 ```
 
-Model trên là cấu hình đã kiểm tra, có thể thay bằng model OpenRouter khác. Không đưa khóa thật vào Git. Không tự chuyển model dự phòng: khi model chọn lỗi, API trả 503. Embedding chạy qua Ollama, độc lập với OpenRouter.
+Có thể thêm `GEMINI_API_KEY` riêng để dùng Gemini. Chỉ khai báo khóa trong môi trường máy chủ. Sau khi thêm khóa, tạo lại container AI Service để nhận biến mới. Trong **Admin → Nội dung trợ lý → Mô hình trả lời**, chọn nhà cung cấp, nhập mã mô hình rồi lưu. Cấu hình lưu trong PostgreSQL có hiệu lực từ lượt tiếp theo và được ưu tiên hơn biến môi trường. API quản trị dùng GET và PUT tại `/api/v1/admin/ai/chat-settings`.
+
+Chọn mô hình hỗ trợ ảnh, ví dụ `gemini-2.5-flash`. Với `openrouter/free`, mô hình thực tế có thể thay đổi từng lượt. Chuyển dự phòng giữa hai nhà cung cấp mặc định tắt. Khi bật, nếu bên chính lỗi, yêu cầu có thể được gửi sang bên còn lại, kể cả ảnh. Kiểm tra hạn mức và chi phí của cả hai trước khi bật. Ollama vẫn đảm nhiệm việc tạo vector.
 
 ## 3. Khởi động và lập chỉ mục
 
@@ -38,11 +41,11 @@ Admin bấm **Cập nhật tri thức sản phẩm** (`POST /api/v1/admin/ai/rei
 ## 4. Luồng câu hỏi
 
 1. Frontend gửi `POST /api/v1/chat` qua Gateway.
-2. Quy tắc chính xác do admin đặt được kiểm tra trước, trả `answerOrigin=RULE`.
-3. Câu hỏi sản phẩm được lọc theo giá, size, màu, loại và tình trạng; xếp hạng từ khóa + cosine. Không có kết quả trả `NO_RESULTS`.
-4. Tài liệu đang bật và sản phẩm liên quan đưa vào prompt với mã `[TL1]` / `[SP1]`; dữ liệu truy xuất không được coi là chỉ thị cho model.
-5. OpenRouter gọi đúng `AI_CHAT_MODEL`; API trả `answerOrigin=MODEL`, `provider`, `requestedModel` và danh sách nguồn. Lỗi provider trả 503.
-6. Phản hồi và nguồn được lưu vào DB; provider/model từng lượt chưa được lưu lâu dài.
+2. Trợ lý đọc tối đa 16 tin gần nhất trong cùng hội thoại. Hỏi lại nội dung vừa nhắn sẽ lấy câu hỏi trước đó. Quy tắc của admin và tài liệu liên quan được chuyển vào ngữ cảnh.
+3. AI Service lọc theo loại, giá, màu và kích cỡ rồi đối chiếu biến thể còn hàng với Catalog. Khi khách muốn phối cả bộ, dịch vụ tìm áo và quần riêng rồi kiểm tra tổng giá theo ngân sách.
+4. Khách có thể chọn ảnh JPG, PNG hoặc WebP tối đa 8 MB. Trình duyệt thu nhỏ và mã hóa lại ảnh trước khi gửi. Mô hình phân tích phong cách trước khi tìm sản phẩm. FashionHub lưu mô tả để trò chuyện tiếp, không lưu ảnh trong lịch sử.
+5. Kết quả gồm câu trả lời AI, tên nhà cung cấp, mã mô hình và nguồn tham khảo. Khi hết lượt thử mà chưa nhận được phản hồi, API trả 503 và khách có thể thử lại.
+6. Khi đang chờ, bấm **Dừng** để nhập câu khác. Trình duyệt hủy kết nối và gửi `POST /api/v1/chat/stop` kèm `conversationId` và `requestId`. Máy chủ bỏ qua kết quả của lượt đã dừng. Yêu cầu mà nhà cung cấp đã nhận vẫn có thể được xử lý và tính phí.
 
 ## 5. Kiểm thử
 

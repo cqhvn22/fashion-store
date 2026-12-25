@@ -162,7 +162,7 @@ services:
       PRODUCT_SYNC_SECONDS: ${PRODUCT_SYNC_SECONDS:-90}
       AI_API_KEY: ${AI_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-${AI_API_KEY:-}}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       AI_API_BASE_URL: ${AI_API_BASE_URL:-https://openrouter.ai/api/v1}
       AI_EMBEDDING_MODEL: ${AI_EMBEDDING_MODEL:-qwen3-embedding:0.6b}
       AI_CHAT_MODEL: ${AI_CHAT_MODEL:-openrouter/free}

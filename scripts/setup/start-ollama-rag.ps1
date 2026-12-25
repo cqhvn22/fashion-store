@@ -1,10 +1,14 @@
 param(
     [string]$ModelsPath = 'D:\Fashion-OllamaModels',
-    [int]$Port = 11435
+    [int]$Port = 11435,
+    [switch]$InstalledOnly
 )
 
 $ErrorActionPreference = 'Stop'
-$ollama = (Get-Command ollama -ErrorAction Stop).Source
+$ollama = (Get-Command ollama -ErrorAction SilentlyContinue)?.Source
+if (!$ollama) { $ollama = "$env:LOCALAPPDATA/Programs/Ollama/ollama.exe" }
+if (!(Test-Path -LiteralPath $ollama)) { throw 'Chưa tìm thấy Ollama.' }
+if ($InstalledOnly -and !(Test-Path -LiteralPath $ModelsPath)) { throw 'Chưa cài mô hình trên ổ D.' }
 $resolved = [IO.Path]::GetFullPath($ModelsPath)
 New-Item -ItemType Directory -Path $resolved -Force | Out-Null
 $env:OLLAMA_MODELS = $resolved
@@ -30,6 +34,7 @@ try {
 $installed = @((Invoke-RestMethod -Uri "$endpoint/api/tags").models | ForEach-Object name)
 foreach ($model in @('qwen3-embedding:0.6b')) {
     if ($model -notin $installed) {
+        if ($InstalledOnly) { throw "Thiếu mô hình $model ở $ModelsPath" }
         & $ollama pull $model
         if ($LASTEXITCODE -ne 0) { throw "Could not pull $model" }
     }

@@ -48,3 +48,42 @@ def test_blank_never_asks_model(model):
         main.chat(main.ChatInput(message="  \t\n "), None)
     assert exc.value.status_code == 422
     model.assert_not_called()
+
+
+def test_recall_is_grounded_in_previous_turn(monkeypatch, model):
+    db = main.connection.return_value.__enter__.return_value
+    previous = "Tìm áo polo 500k"
+    db.execute.return_value.fetchall.return_value = [{"role": "USER", "content": previous}]
+    lookup = MagicMock()
+    monkeypatch.setattr(main, "retrieve", lookup)
+    main.chat(main.ChatInput(message="mình vừa hỏi j"), None)
+    assert model.call_args.kwargs["previous_question"] == previous
+    lookup.assert_not_called()
+
+
+def test_fallback_trace(monkeypatch, model):
+    monkeypatch.setattr(main, "read_choice", lambda db: ("openrouter", "openrouter/free", True))
+    monkeypatch.setattr("app.services.chat_settings.GEMINI_API_KEY", "configured")
+    model.side_effect = [HTTPException(503), GeneratedAnswer("Xin chào", "gemini-flash-latest")]
+    result = main.chat(main.ChatInput(message="bạn ơi"), None)["data"]
+    assert result["provider"] == "gemini"
+    assert result["requestedModel"] == "openrouter/free"
+    assert [call.kwargs["provider"] for call in model.call_args_list] == ["openrouter", "gemini"]
+
+
+def test_stopped_turn_never_enters_history(model):
+    db = main.connection.return_value.__enter__.return_value
+    payload = main.ChatInput(message="bạn ơi", conversationId=uuid4(), requestId=uuid4())
+
+    def finish(*args, **kwargs):
+        main.stop_chat(main.StopInput(conversationId=payload.conversationId, requestId=payload.requestId), None)
+        db.execute.return_value.fetchone.return_value = None
+        return GeneratedAnswer("Late answer", "test")
+
+    model.side_effect = finish
+    with pytest.raises(HTTPException) as exc:
+        main.chat(payload, None)
+    assert exc.value.status_code == 409
+    queries = [call.args[0] for call in db.execute.call_args_list]
+    assert any("user_id IS NOT DISTINCT FROM" in query for query in queries)
+    assert not any("INSERT INTO chat_messages" in query for query in queries)

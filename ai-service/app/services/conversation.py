@@ -24,17 +24,41 @@ def retrieval_query(message: str, *, sizing: bool) -> str:
     return f"tư vấn chọn size chiều cao cân nặng {message}" if sizing else message
 
 
+def recalling(message: str) -> bool:
+    return bool(re.search(
+        r"\b(?:(?:vừa|mới|nãy|trước|đã)(?:\s+(?:rồi|đó|mình|tôi|tớ|em|tao|có|bạn|vừa|mới))*\s+"
+        r"(?:hỏi|nói|nhắn|tìm)(?:\s+(?:bạn|shop|về|cái|những|là|điều|mua))*\s+(?:j|gì|gi)|"
+        r"(?:câu hỏi|tin nhắn)(?:\s+(?:của|mình|tôi|ngay))?\s+(?:trước|vừa rồi|lúc nãy))\b",
+        message, re.I))
+
+
+def previous_request(history: list[dict]) -> str | None:
+    return next((turn["content"] for turn in reversed(history)
+                 if turn["role"] == "user" and not recalling(turn["content"])), None)
+
+
+_SHOP = re.compile(r"\b(?:áo|polo|hoodie|sơ mi|quần|mũ|túi|dép|giày|balo|outfit|cả bộ|phối đồ|phụ kiện)\b", re.I)
+_REFINEMENT = re.compile(
+    r"^\s*(?:(?:thế|vậy|còn|lấy|cho|mình|tôi|muốn|có|tìm|thêm|thử|đổi|sang|chọn|thích)\s+)*"
+    r"(?:dưới|tối đa|không quá|tầm|khoảng|ngân sách|màu|size|cỡ|rẻ hơn|đen|trắng|xanh|đỏ|be|"
+    r"xám|nâu|\d+\s*(?:k|tr|triệu|nghìn|ngàn|đ))\b", re.I)
+
+
 def shopping_followup(message: str, history: list[dict]) -> str | None:
-    """Carry the latest shopping goal into a short filter refinement."""
-    if not re.match(r"^\s*(?:(?:thế|vậy|còn|mình muốn)\s+)*(?:dưới|tối đa|không quá|màu|size|cỡ)\b",
-                    message, re.I):
+    """Resolve refinements newest first. A new product type starts its own search."""
+    if _SHOP.search(message) or not _REFINEMENT.match(message):
         return None
-    for turn in reversed(history[-4:]):
-        if turn.get("role") != "user":
+    refinements = []
+    for turn in reversed(history):
+        if turn["role"] != "user" or recalling(turn["content"]):
             continue
-        previous = turn.get("content", "")
-        if re.search(r"\b(?:áo|quần|mũ|túi|dép|giày|balo|outfit|phụ kiện)\b", previous, re.I):
-            return f"{message}. Sản phẩm đang tìm: {previous}"
+        previous = turn["content"]
+        if _SHOP.search(previous):
+            return ". ".join([message, *refinements]) + ". Sản phẩm đang tìm: " + previous
+        if _REFINEMENT.match(previous):
+            refinements.append(previous)
+        else:
+            break
     return None
 
 

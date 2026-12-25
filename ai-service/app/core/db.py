@@ -25,6 +25,7 @@ def migrate() -> None:
             (5, "V5__catalog_only_product_knowledge.sql"),
             (6, "V6__rag_answer_trace.sql"),
             (7, "V7__policy_seed_history.sql"),
+            (8, "V8__chat_model.sql"),
         ):
             exists = db.execute("SELECT 1 FROM schema_migrations WHERE version=%s", (version,)).fetchone()
             if exists is None:
